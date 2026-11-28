@@ -1,9 +1,9 @@
-export const EDITION='ysg-20261121';
-export const FAVORITES_KEY='ysg:glossary:ysg-20261121:favorites:v1';
+export const EDITION='ysg-ver20-20261129';
+export const FAVORITES_KEY='ysg:glossary:ysg-ver20-20261129:favorites:v1';
 export const LANGUAGES={en:'영어',ja:'일본어',de:'독일어',la:'라틴어',fr:'프랑스어'};
 export function normalize(text){return String(text??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[’‘]/g,"'").replace(/\s+/g,' ').trim().toLocaleLowerCase('en');}
 export function firstPage(entry){return Math.min(...entry.occurrences.map(o=>o.page));}
-export function paperLink(page){return Number.isInteger(page)&&page>=1&&page<=209?'/?paperPage='+page:null;}
+export function paperLink(page){return Number.isInteger(page)&&page>=1&&page<=203?'/?paperPage='+page:null;}
 export function dictionaryLink(entry){
   const q=encodeURIComponent(entry.term);
   if(entry.language==='en')return 'https://dictionary.cambridge.org/search/direct/?datasetsearch=english&q='+q;

@@ -1,4 +1,4 @@
-import {FAVORITES_KEY,LANGUAGES,validateData,parseFavorites,selectEntries,uniqueLocations,locationLabel,paperLink,dictionaryLink} from './glossary-model.mjs?v=ysg-20261121-005';
+import {FAVORITES_KEY,LANGUAGES,validateData,parseFavorites,selectEntries,uniqueLocations,locationLabel,paperLink,dictionaryLink} from './glossary-model.mjs?v=ysg-ver20-20261129';
 const byId=id=>document.getElementById(id);
 const controls={query:byId('query'),language:byId('language'),category:byId('category'),sort:byId('sort'),favoritesOnly:byId('favorites-only')};
 let data=null,favorites=new Set(),memoryOnly=false;
@@ -34,7 +34,7 @@ function options(select,values,label){select.replaceChildren(node('option',label
 async function load(){
   byId('error').hidden=true;byId('result-count').textContent='논문 단어사전을 불러오는 중…';
   try{
-    const response=await fetch('./glossary-data.json?v=ysg-20261121-005',{cache:'no-cache'});if(!response.ok)throw Error('자료 응답 오류');data=validateData(await response.json());
+    const response=await fetch('./glossary-data.json?v=ysg-ver20-20261129',{cache:'no-cache'});if(!response.ok)throw Error('자료 응답 오류');data=validateData(await response.json());
     try{favorites=parseFavorites(localStorage.getItem(FAVORITES_KEY),data.entries);}catch{memoryOnly=true;favorites=new Set();}
     options(controls.language,Object.entries(LANGUAGES).filter(([code])=>data.entries.some(e=>e.language===code)),'전체 언어');options(controls.category,[...new Set(data.entries.map(e=>e.category).filter(Boolean))].map(c=>[c,c]),'전체 주제');
     if(data.sourceTitle)byId('source-title').textContent='출전: '+data.sourceTitle;if(data.scope)byId('scope').textContent=data.scope;

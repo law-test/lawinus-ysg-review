@@ -1,13 +1,13 @@
 (() => {
   'use strict';
-  const dictionaryURL = new URL('/tools/glossary/index.html?v=ysg-20261121-005', location.origin).href;
+  const dictionaryURL = new URL('/tools/glossary/index.html?v=ysg-ver20-20261129', location.origin).href;
   const explicit = new URLSearchParams(location.search);
   if (explicit.get('view') === 'glossary' && explicit.get('dictionary') === '1') {
     location.replace(dictionaryURL);
     return;
   }
-  const edition = 'ysg-20261121';
-  const pageCount = 209;
+  const edition = document.documentElement.dataset.paperEdition;
+  const pageCount = Number(document.documentElement.dataset.paperPages);
   const memoPrefix = 'ysg:sticky:' + edition + ':';
   const layoutKey = 'ysg:tools:layout:2';
   let currentPage = 1;
@@ -31,7 +31,7 @@
       dictionaryWindow.opener=null;dictionaryWindow.focus();return true;
     } catch { return false; }
   }
-  const notesEndpoint='https://cefaekvclooytgjkcqum.supabase.co/functions/v1/ysg-notes?edition=ysg-20261121';
+  const notesEndpoint='https://cefaekvclooytgjkcqum.supabase.co/functions/v1/ysg-notes?edition='+encodeURIComponent(edition);
   const cacheKey=memoPrefix+'drafts';
   let noteSession=null;
   function getToken(){if(window.__paperReaderSession?.token)return window.__paperReaderSession.token;try{return JSON.parse(sessionStorage.getItem('ysg-reader-session')||'null')?.token||'';}catch{return '';}}
@@ -442,6 +442,7 @@
     function setHeight(value) {
       const px = Math.min(availableHeight(),Math.max(minHeight(), Math.round(value)));
       layout.style.setProperty('--prt-reading-height', px+'px');
+      rail.hidden = availableHeight() - minHeight() < 1;
       rail.setAttribute('aria-valuemin',String(minHeight()));
       rail.setAttribute('aria-valuemax',String(availableHeight()));
       rail.setAttribute('aria-valuenow',String(px));
