@@ -2,7 +2,7 @@ import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {privateResource,type Session} from './reader-api';
 import {officialURL,type PageTarget} from './page-text';
 import {getPageImage} from './visible-page-cache';
-import {isPublicLawEdition,readerLawEditions as LAW_VERSIONS} from './verified-law-targets';
+import {readerLawEditions as LAW_VERSIONS} from './verified-law-targets';
 import './law-pane.css';
 import {folioDescription} from './thesis-folios';
 
@@ -48,9 +48,7 @@ export default function LawPane({session,target,onClose}:{session:Session;target
   useEffect(()=>{
     const c=new AbortController();setRecord(null);setError('');setNotice('');if(host.current)host.current.scrollTop=0;
     if(!selectedKey||proposal)return()=>c.abort();
-    const resource=isPublicLawEdition(selectedKey)
-      ?fetch(new URL('law-editions/'+selectedKey+'.json',document.baseURI),{signal:c.signal,credentials:'same-origin'})
-      :privateResource(session,new URLSearchParams({metadata:'law',law:selectedKey}),c.signal);
+    const resource=privateResource(session,new URLSearchParams({metadata:'law',law:selectedKey}),c.signal);
     resource.then(r=>{if(!r.ok)throw Error('법령 원문을 불러오지 못했습니다.');return r.json();}).then((data:LawRecord)=>{
       if(c.signal.aborted)return;if(data.key!==selectedKey||data.format!=='articles'||!Array.isArray(data.articles))throw Error('법령 원문을 확인하지 못했습니다.');setRecord(data);
     }).catch(e=>{if(!c.signal.aborted)setError(e instanceof Error?e.message:'법령 원문을 불러오지 못했습니다.');});return()=>c.abort();

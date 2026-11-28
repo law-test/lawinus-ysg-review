@@ -1,10 +1,10 @@
 import {citedPages,citedSourceRefs,type CitationMap} from './citation-model';
 
-type Source={id?:string;available?:boolean;kind?:string;pages?:number;officialUrl?:string;searchUrl?:string;pageMap?:{page?:number;servedPage?:number;originalPage?:number;printedPages?:string[]}[]};
+type Source={id?:string;available?:boolean;kind?:string;pages?:number;url?:string;officialUrl?:string;searchUrl?:string;pageMap?:{page?:number;servedPage?:number;originalPage?:number;printedPages?:string[]}[]};
 type Note={id:string;sourceRefs?:{sourceId:string;[key:string]:any}[]};
 
 export function sourceExternalUrl(source?:Source):string|null{
-  for(const candidate of [source?.officialUrl,source?.searchUrl]){
+  for(const candidate of [source?.officialUrl,source?.url,source?.searchUrl]){
     if(typeof candidate!=='string'||!/^https?:\/\//i.test(candidate))continue;
     try{const url=new URL(candidate);if(url.protocol==='http:'||url.protocol==='https:')return url.href;}catch{}
   }

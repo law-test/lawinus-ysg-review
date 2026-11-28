@@ -26,7 +26,7 @@ export class SharedEditError extends Error {
 async function sharedRpc<T>(name:string,args:Record<string,unknown>):Promise<T>{
  await initializeReviewSession();
  const {config,client}=await getReviewConnection();
- const {data,error}=await client.rpc(`ysg_review_shared_${name}`,{p_dataset_id:config.datasetId,...args});
+ const {data,error}=await client.rpc(`ysg_ver20_shared_${name}`,{p_dataset_id:config.datasetId,...args});
  if(error){
   const code=error.code||'CONNECTION_ERROR';
   const messages:Record<string,string>={

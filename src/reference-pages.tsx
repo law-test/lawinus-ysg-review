@@ -1,6 +1,7 @@
 import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {privateResource,ReaderError,automaticRetryMessage,type Session} from './reader-api';
 import {alternateFolios,citationGroups,citedEdition,labelKey,lookupLabels,pageDescription,pageLabels,printedLabels,printedSpreads,type AlternateFolio,type CitationGroup} from './printed-pages';
+import {bibliographyURL} from './citation-links';
 import ReferenceChrome from './reference-chrome';
 import './reference-pages.css';
 import type {CaseOriginal,CasePart} from './footnote-cases';
@@ -10,7 +11,7 @@ import {preserveReadingPosition} from './reading-position';
 
 export type ReferencePage={page:number;width:number;height:number;label?:string;spread?:string[];alternate?:AlternateFolio};
 export type ReferenceManifest={sourceId:string;pageCount:number;pages:ReferencePage[];availability:'complete'|'excerpt'};
-export type ReferenceText={sourceId:string;format:'text';title?:string;content:string[];scope?:string;available?:boolean;availability:'complete'|'excerpt'};
+export type ReferenceText={sourceId:string;format:'text';title?:string;content:string[];scope?:string;officialUrl?:string;url?:string;available?:boolean;availability:'complete'|'excerpt'};
 export type ReferenceHighlight={x:number;y:number;w:number;h:number};
 export type ReferencePagesProps={
   session:Session;
@@ -34,7 +35,7 @@ const manifests=new WeakMap<Session,Map<string,ReferenceManifest|ReferenceText>>
 function readManifest(value:unknown):ReferenceManifest|ReferenceText{
   const text=value as Partial<ReferenceText>;
   if(text?.format==='text'&&typeof text.sourceId==='string'&&text.sourceId&&Array.isArray(text.content)&&text.content.every(p=>typeof p==='string')){
-    return {sourceId:text.sourceId,format:'text',title:text.title,content:text.content,scope:text.scope,available:text.available,availability:text.availability==='excerpt'?'excerpt':'complete'};
+    return {sourceId:text.sourceId,format:'text',title:text.title,content:text.content,scope:text.scope,officialUrl:bibliographyURL(text.officialUrl||text.url),available:text.available,availability:text.availability==='excerpt'?'excerpt':'complete'};
   }
   const data=value as Partial<ReferenceManifest>;
   if(!data||typeof data.sourceId!=='string'||!data.sourceId||!Number.isInteger(data.pageCount)||Number(data.pageCount)<1||!Array.isArray(data.pages))throw Error('원전 쪽 정보를 확인하지 못했습니다.');
@@ -291,7 +292,7 @@ function ReferenceTextDocument({data,initialPage,explicitPage,focusKey,noteNumbe
     return()=>readingPosition.disconnect();
   },[data.sourceId,data.available]);
   const articleIds=[...new Set(sections.flatMap(section=>section.articleId?[section.articleId]:[]))];
-  return <section className="reference-original-text" ref={host} aria-label="참고문헌 원문 텍스트">{data.available===false?<p className="reference-page-guide" role="status">{data.scope||'이 판본의 원전을 아직 확보하지 못했습니다.'}</p>:<>
+  return <section className="reference-original-text" ref={host} aria-label="참고문헌 원문 텍스트">{data.officialUrl&&<p className="reference-page-guide"><a href={data.officialUrl} target="_blank" rel="noopener noreferrer">원출처에서 보기</a></p>}{data.available===false?<p className="reference-page-guide" role="status">{data.scope||'이 판본의 원전을 아직 확보하지 못했습니다.'}</p>:<>
     {(position>1||sections.length>0)&&<div className="reference-text-navigation"><button type="button" onClick={()=>jumpTo(position)}>인용 위치로 돌아가기</button>
       {sections.length>0&&<div className="reference-text-locations" aria-label="주석의 인용 부분">{sections.map(section=><button key={section.start} type="button" aria-pressed={selected===section.start} onClick={()=>jumpTo(section.start)}>주석 {section.label}</button>)}</div>}
       {onLawTarget&&articleIds.length>0&&<div className="reference-text-statutes" aria-label="주석과 구별되는 법령 원문"><small>법령 원문:</small>{articleIds.map(article=><button key={article} type="button" onClick={()=>onLawTarget(commentaryLawTarget(article))}>신탁법 제{article}조</button>)}</div>}

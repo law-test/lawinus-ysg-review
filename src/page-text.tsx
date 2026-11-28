@@ -1,3 +1,4 @@
+import {sheetCount} from './edition';
 import React,{createContext,useContext,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ReaderError,type Session} from './reader-api';
 import {pageCache} from './visible-page-cache';
@@ -18,7 +19,7 @@ import {restoreCopySpacing,type CopySpacing} from './copy-spacing';
 const copySpaces=copySpaceMap as Record<string,Record<string,CopySpacing>>;
 
 export type Rect={x:number;y:number;w:number;h:number};
-export type TextLine=Rect&{text:string;size?:number;index?:number};
+export type TextLine=Rect&{text:string;size?:number;index?:number;spaceAfter?:boolean};
 export type PageTarget=Rect&{commentaryToken?:boolean;kind:'law'|'case'|'note'|'cross'|'external'|'section';number?:number;targetPage?:number;targetY?:number;noteNumber?:number;noteStart?:number;noteEnd?:number;sourceId?:string;sourcePage?:number;sourceGroup?:string;caseGroup?:string;firstPage?:number;rects?:Rect[];line?:number;caseNumber?:string;lawKey?:string;articleId?:string;title?:string;label?:string;url?:string;status?:string;articleText?:string;start?:number;end?:number};
 const sectionTargets=sectionData as Record<string,PageTarget[]>;
 type SourceSpan={number:number;id:string;sourceId?:string;sourcePage?:number;label:string;noteStart:number;noteEnd:number;rects:(Rect&{line:number})[]};
@@ -73,7 +74,7 @@ export function worksInNote(number:number){return worksByNote.get(number)||[];}
 function registerWorks(page:number,targets:PageTarget[]){
   let changed=false;
   for(const t of targets){
-    if(!t.sourceGroup||!t.number||t.noteStart===undefined||t.noteEnd===undefined)continue;
+    if(t.kind!=='note'||!t.sourceGroup||!t.number||t.noteStart===undefined||t.noteEnd===undefined)continue;
     if(!firstSourcePage.has(t.sourceGroup))firstSourcePage.set(t.sourceGroup,t.firstPage||page);
     const works=worksByNote.get(t.number)||[];
     if(works.some(work=>work.id===t.sourceGroup))continue;
@@ -100,7 +101,12 @@ const openMetadata=pageCache<PageMetadata>(12,2*1024*1024,async response=>{
 function mergedTargets(page:number,targets:PageTarget[]){
   const repaired=footnoteCaseTargets(page,repairCitationTargets(page,repairLawTargets(page,targets)));
   const all=commentaryTargets(repairCitationBoundaries(page,[...repaired,...bundledPage(page).targets].filter(box)));
-  const unique=all.filter((t,i)=>!all.slice(0,i).some(p=>p.kind===t.kind&&p.number===t.number&&p.sourceId===t.sourceId&&p.sourceGroup===t.sourceGroup&&p.caseNumber===t.caseNumber&&p.lawKey===t.lawKey&&p.articleId===t.articleId&&Math.abs(p.x-t.x)<.001&&Math.abs(p.y-t.y)<.001));
+  const normalized=all.map(t=>{
+    if(t.kind!=='case'||!t.caseNumber||t.caseGroup)return t;
+    const caseGroup='case-'+(t.sourceGroup||[page,t.caseNumber,t.noteNumber??'',t.noteStart??t.line??'',t.x].join('-'));
+    return {...t,caseGroup,sourceGroup:undefined,rects:t.rects?.length?t.rects:[t]};
+  });
+  const unique=normalized.filter((t,i)=>!normalized.slice(0,i).some(p=>p.kind===t.kind&&p.number===t.number&&p.sourceId===t.sourceId&&p.sourceGroup===t.sourceGroup&&p.caseNumber===t.caseNumber&&p.lawKey===t.lawKey&&p.articleId===t.articleId&&Math.abs(p.x-t.x)<.001&&Math.abs(p.y-t.y)<.001));
   registerWorks(page,unique);
   return unique;
 }
@@ -114,7 +120,7 @@ export function usePageMetadata(session:Session,query:string,active=true,textAll
   const [attempt,setAttempt]=useState(0);
   const params=new URLSearchParams(query);
   const page=params.get('metadata')==='page'?Number(params.get('page')):0;
-  const initial=active&&Number.isInteger(page)&&page>0&&page<=209?bundledPage(page):undefined;
+  const initial=active&&Number.isInteger(page)&&page>0&&page<=sheetCount?bundledPage(page):undefined;
   useEffect(()=>{
     if(!active)return;
     let alive=true,timer=0;
@@ -280,7 +286,9 @@ export function PageLayer({session,query,active=true,fallback=[],label,onTarget,
     {data?.lines.map((line,i)=>{
       const index=line.index??i,sep=order[index];
       const restored=restoreCopySpacing(line.text,copySpaces[page]?.[index]);
-      return <TextRun key={i} line={{...line,text:restored.text}} width={size.w} height={size.h} joinBefore={restored.joinBefore??(sep==='C'?'':sep==='S'?' ':'\n')}/>;
+      const previous=data.lines[i-1]?.spaceAfter;
+      const separator=previous===undefined?(sep==='C'?'':sep==='S'?' ':'\n'):(previous?' ':'');
+      return <TextRun key={i} line={{...line,text:restored.text}} width={size.w} height={size.h} joinBefore={restored.joinBefore??separator}/>;
     })}
     <span ref={hover} className="page-target-hover" aria-hidden="true" hidden/>
     {onTarget&&targets.map((t,i)=>{
@@ -329,12 +337,12 @@ export function NoteText({text,links,onTarget}:{text:string;links:InlineLink[];o
   let cursor=0;const parts:React.ReactNode[]=[];
   for(const link of [...links].sort((a,b)=>a.start-b.start)){
     if(link.start<cursor||link.end<=link.start||link.end>text.length)continue;
-    const url=officialURL(link.target.url),internal=link.target.kind==='note'||link.target.kind==='cross'||link.target.kind==='section'||(link.target.kind==='case'&&!url);if(!internal&&!url&&!link.target.articleText&&!link.target.status)continue;
+    const url=link.target.kind==='external'?bibliographyURL(link.target.url):officialURL(link.target.url),internal=link.target.kind==='note'||link.target.kind==='cross'||link.target.kind==='section'||(link.target.kind==='case'&&!url);if(!internal&&!url&&!link.target.articleText&&!link.target.status)continue;
     parts.push(text.slice(cursor,link.start));
     const phrase=text.slice(link.start,link.end);
     parts.push((internal||!url)?<button key={link.start} type="button" className="inline-note-link" data-case-number={link.target.caseNumber}
       data-source-group={link.target.sourceGroup} data-source-id={link.target.sourceId} onClick={()=>onTarget(link.target)}>{phrase}</button>:
-      <a key={link.start} href={url} className="inline-note-link" data-case-number={link.target.caseNumber} target="_blank" rel="noopener noreferrer" onClick={e=>{if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey){e.preventDefault();onTarget(link.target);}}}>{phrase}</a>);
+      <a key={link.start} href={url} className="inline-note-link" data-case-number={link.target.caseNumber} target="_blank" rel="noopener noreferrer" onClick={e=>{if(link.target.kind!=='external'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey){e.preventDefault();onTarget(link.target);}}}>{phrase}</a>);
     cursor=link.end;
   }
   parts.push(text.slice(cursor));return <>{parts}</>;
@@ -356,7 +364,7 @@ export function inlineLinks(text:string,noteNumber:number,targets:PageTarget[]):
   const links:InlineLink[]=[];
   const sources=new Map<string,InlineLink>();
   for(const t of targets){
-    if(t.sourceGroup){
+    if(t.kind==='note'&&t.sourceGroup){
       const {noteStart:start,noteEnd:end}=t;
       if(t.number===noteNumber&&start!==undefined&&end!==undefined&&start>=0&&end>start&&end<=text.length)
         sources.set(t.sourceGroup,{start,end,target:t});

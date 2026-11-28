@@ -1,7 +1,7 @@
 import spacingData from './copy-space-map.json' with {type:'json'};
 import {restoreCopySpacing,type CopySpacing} from './copy-spacing.ts';
 
-export const COPY_EDITION='ysg-20261121';
+export const COPY_EDITION='ysg-ver20-20261129';
 const spacing=spacingData as Record<string,Record<string,CopySpacing>>;
 
 export function protectedCopyLine(text:string,page:number,index:number,edition:string,sourceId?:string){

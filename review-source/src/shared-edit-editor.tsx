@@ -33,12 +33,12 @@ export function sharedMobileInputHeight(visibleHeight:number,bodyHeight?:number,
 }
 
 type DraftStorage = Pick<Storage,'getItem'|'setItem'|'removeItem'>;
-export function sharedDraftKey(kind:SharedEditKind,targetId:string,editionId='ysg-20261121'){
+export function sharedDraftKey(kind:SharedEditKind,targetId:string,editionId='ysg-ver20-20261129'){
  return `lawinus.shared-edit-draft.v2:${encodeURIComponent(editionId)}:${kind}:${targetId}`;
 }
 function originalDraftHash(text:string){let hash=2166136261;for(let i=0;i<text.length;i++)hash=Math.imul(hash^text.charCodeAt(i),16777619);return (hash>>>0).toString(16);}
 type DraftLoad={state:EditorState;recovered:boolean;failed:boolean;legacyDraft?:EditorState};
-export function readSharedEditorDraft(storage:DraftStorage,kind:SharedEditKind,targetId:string,originalText:string,current?:SharedEdit,editionId='ysg-20261121'):DraftLoad{
+export function readSharedEditorDraft(storage:DraftStorage,kind:SharedEditKind,targetId:string,originalText:string,current?:SharedEdit,editionId='ysg-ver20-20261129'):DraftLoad{
  const fallback={state:initialSharedEditorState(originalText,current),recovered:false,failed:false};
  try{
   const raw=storage.getItem(sharedDraftKey(kind,targetId,editionId));
@@ -59,7 +59,7 @@ export function readSharedEditorDraft(storage:DraftStorage,kind:SharedEditKind,t
  }catch{return {...fallback,failed:true};}
 }
 
-export function writeSharedEditorDraft(storage:DraftStorage,kind:SharedEditKind,targetId:string,originalText:string,state:EditorState,editionId='ysg-20261121'){
+export function writeSharedEditorDraft(storage:DraftStorage,kind:SharedEditKind,targetId:string,originalText:string,state:EditorState,editionId='ysg-ver20-20261129'){
  const key=sharedDraftKey(kind,targetId,editionId);
  if((state.draft===state.baseText||state.autoProposal)&&!state.reason&&!state.comparisonEdited){storage.removeItem(key);return;}
  storage.setItem(key,JSON.stringify({schema:2,editionId,kind,targetId,originalText,originalHash:originalDraftHash(originalText),state}));
@@ -126,10 +126,10 @@ function revisionDate(value:string):string {
 
 /** A new target gets its own draft and pending-request lifetime. */
 export function SharedEditEditor(props:SharedEditEditorProps){
- return <SharedEditEditorSession key={`${props.editionId||'ysg-20261121'}:${props.kind}:${props.targetId}`} {...props}/>;
+ return <SharedEditEditorSession key={`${props.editionId||'ysg-ver20-20261129'}:${props.kind}:${props.targetId}`} {...props}/>;
 }
 
-function SharedEditEditorSession({editionId='ysg-20261121',kind,targetId,originalText,proposalBeforeText,proposalDisplayText,proposalReason,proposalApplyText,proposalUnsupportedReason,current,onSaved,onMemo}:SharedEditEditorProps){
+function SharedEditEditorSession({editionId='ysg-ver20-20261129',kind,targetId,originalText,proposalBeforeText,proposalDisplayText,proposalReason,proposalApplyText,proposalUnsupportedReason,current,onSaved,onMemo}:SharedEditEditorProps){
  const validCurrent=current?.kind===kind&&current.targetId===targetId?current:undefined;
  const [boot]=useState(()=>{
   let restored:DraftLoad;

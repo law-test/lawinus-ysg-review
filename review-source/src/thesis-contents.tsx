@@ -1,24 +1,21 @@
 import React, {useMemo, useState} from 'react';
-import toc from './thesis-toc-data.json';
+import type {TocEntry} from './thesis-toc-model';
 import {currentTocId, visibleToc} from './thesis-toc-model';
 import './thesis-contents.css';
 
 type Props = {
   page: number;
   onNavigate: (page: number) => void;
-  pdfSha256?: string;
+  toc: TocEntry[];
 };
 
-export default function ThesisContents({page, onNavigate, pdfSha256}: Props) {
+export default function ThesisContents({page, onNavigate, toc}: Props) {
   const [query, setQuery] = useState('');
   const [detailed, setDetailed] = useState(true);
   const [selectedId, setSelectedId] = useState<string>();
-  const entries = useMemo(() => visibleToc(toc.entries, query, detailed), [query, detailed]);
+  const entries = useMemo(() => visibleToc(toc, query, detailed), [toc, query, detailed]);
   const currentId = currentTocId(entries, page, selectedId);
 
-  if (pdfSha256 && pdfSha256.toLowerCase() !== toc.pdfSha256) {
-    return <p className="thesis-toc-error" role="status">현재 논문과 목차의 기준이 달라 목차를 표시할 수 없습니다.</p>;
-  }
 
   return <nav className="thesis-contents" aria-label="논문 세부목차">
     <div className="thesis-toc-controls">

@@ -29,7 +29,7 @@ export function validateReviewConfig(value: unknown): ReviewConfig {
     } catch { throw new Error('공개용 Supabase publishable 또는 anon 키를 설정해 주세요.'); }
   }
   const storageBucket = typeof v.storageBucket === 'string' ? v.storageBucket : 'ysg-review-documents';
-  const datasetId = typeof v.datasetId === 'string' ? v.datasetId : 'ysg-20261121';
+  const datasetId = typeof v.datasetId === 'string' ? v.datasetId : 'ysg-ver20-20261129';
   if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(storageBucket) || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(datasetId)) throw new Error('자료 저장소·기준본 식별자가 올바르지 않습니다.');
   const editionOptions: Pick<ReviewConfig, 'authDatasetId'|'sourceDatasetId'> = {};
   for (const field of ['authDatasetId', 'sourceDatasetId'] as const) {

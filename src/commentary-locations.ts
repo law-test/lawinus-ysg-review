@@ -1,11 +1,12 @@
+import {editionId} from './edition';
 import locations from './commentary-locations.json';
 import type {PageTarget} from './page-text';
 
-export function commentaryLocation(sourceId:string|undefined,number:number|undefined,edition='ysg-20261121'){
+export function commentaryLocation(sourceId:string|undefined,number:number|undefined,edition=editionId){
   return edition===locations.edition&&sourceId===locations.sourceId?locations.notes.find(n=>n.number===number):undefined;
 }
 
-export function commentaryTargets(targets:PageTarget[],edition='ysg-20261121'):PageTarget[]{
+export function commentaryTargets(targets:PageTarget[],edition=editionId):PageTarget[]{
   if(edition!==locations.edition)return targets;
   return targets.map(target=>{
     const number=target.noteNumber??target.number;

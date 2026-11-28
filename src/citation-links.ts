@@ -8,7 +8,8 @@ const extra=data.extra as Record<string,PageTarget[]>;
 const external=new Set(Object.values(extra).flat().filter(t=>t.kind==='external').map(t=>t.url));
 
 export function bibliographyURL(url?:string){
-  return url&&external.has(url)?url:undefined;
+  if(!url)return undefined;
+  try{const parsed=new URL(url);return parsed.protocol==='https:'&&!parsed.username&&!parsed.password&&!parsed.hostname.endsWith('.supabase.co')?parsed.href:undefined;}catch{return undefined;}
 }
 
 export function catalogCase(sourceId?:string){

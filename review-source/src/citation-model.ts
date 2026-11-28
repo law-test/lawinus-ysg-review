@@ -25,8 +25,9 @@ export function citedPages(entry?: CitationEntry, total?: number): CitedPage[] {
   });
 }
 
-export function citationStartPage(entry?: CitationEntry, total?: number, fallback = 1): number {
+export function citationStartPage(entry?: CitationEntry|number, total?: number, fallback = 1): number {
   // An audited but unmapped citation must not inherit an old, unrelated locator.
+  if (typeof entry==='number') return Number.isInteger(entry)&&entry>0&&(!total||entry<=total)?entry:1;
   if (entry) return citedPages(entry, total)[0]?.page || 1;
   return Number.isInteger(fallback) && fallback > 0 && (!total || fallback <= total) ? fallback : 1;
 }

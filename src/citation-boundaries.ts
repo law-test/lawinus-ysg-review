@@ -1,7 +1,8 @@
+import {editionId} from './edition';
 import data from './citation-boundary-data.json';
 import type {PageTarget} from './page-text';
 
-export function repairCitationBoundaries(page:number,targets:PageTarget[],edition='ysg-20261121'){
+export function repairCitationBoundaries(page:number,targets:PageTarget[],edition=editionId){
   if(edition!==data.edition)return targets;
   const patches=data.patches.filter(patch=>patch.page===page);
   if(!patches.length)return targets;

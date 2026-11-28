@@ -1,11 +1,12 @@
+import {editionId} from './edition';
 const base='https://cefaekvclooytgjkcqum.supabase.co/functions/v1/';
 const storageKey='ysg-reader-session';
 export type Session={token:string;expiresAt:string|number};
 declare global {interface Window {__paperReaderSession?:Session|null}}
 export type Toc={title:string;page:number;level:number};
-export type Source={id:string;title:string;kind?:string;pageCount?:number;format?:'text'|'pages'};
+export type Source={id:string;title:string;kind?:string;pageCount?:number;officialUrl?:string;url?:string;format?:'text'|'pages'};
 export type Catalog={title:string;subtitle?:string;author?:string;pageCount:number;bodyStartPage:number;searchEnabled?:boolean;toc:Toc[];sources:Source[]};
-export type Citation={id:string;page?:number;label?:string;excerpt?:string;verified?:boolean;image?:boolean;previewPages?:number[];highlights?:{x:number;y:number;w:number;h:number}[]};
+export type Citation={id:string;page?:number;label?:string;officialUrl?:string;url?:string;excerpt?:string;verified?:boolean;image?:boolean;previewPages?:number[];highlights?:{x:number;y:number;w:number;h:number}[]};
 export type Note={number:number;page:number;text:string;sources:Citation[];markers?:{x:number;y:number;w:number;h:number}[]};
 export function expiration(value:string|number){
   return typeof value==='number'?(value<1e12?value*1000:value):new Date(value).getTime();
@@ -76,6 +77,6 @@ export async function visit():Promise<Session>{
   return {token:result.token,expiresAt:result.expiresAt};
 }
 export function privateResource(session:Session,query:URLSearchParams,signal:AbortSignal){
-  query.set('edition','ysg-20261121');
+  query.set('edition',editionId);
   return checked('ysg-page?'+query.toString(),{signal,headers:{Authorization:'Bearer '+session.token}},true);
 }

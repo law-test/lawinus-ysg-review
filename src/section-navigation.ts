@@ -1,16 +1,17 @@
+import {editionId} from './edition';
 import {useLayoutEffect,useRef,useState,type RefObject} from 'react';
 
 type Location={page:number;y:number;x:number;heading?:boolean;title?:string};
 type Entry={depth:number;position:Location};
-const key='lawinusSection15';
+const key='ysg:section:'+editionId;
 
 export function sectionHref(page:number,y:number){
-  return '#section='+page+':'+y;
+  return '#section='+editionId+'/'+page+':'+y;
 }
 
 function linkedHeading():Location|undefined{
-  const match=/^#section=(\d+):(0(?:\.\d+)?|1(?:\.0+)?)$/.exec(location.hash);
-  if(match)return {page:Number(match[1]),y:Number(match[2]),x:0,heading:true};
+  const match=/^#section=([\w-]+)\/(\d+):(0(?:\.\d+)?|1(?:\.0+)?)$/.exec(location.hash);
+  if(match&&match[1]===editionId)return {page:Number(match[2]),y:Number(match[3]),x:0,heading:true};
 }
 
 export function useSectionNavigation(host:RefObject<HTMLDivElement|null>,start:number,onPage:(page:number)=>void){
