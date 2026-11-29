@@ -21,7 +21,7 @@ const copySpaces=copySpaceMap as Record<string,Record<string,CopySpacing>>;
 
 export type Rect={x:number;y:number;w:number;h:number};
 export type TextLine=Rect&{text:string;size?:number;index?:number;spaceAfter?:boolean};
-export type CitationLocator={locatorStatus?:'verified'|'unresolved'|'whole';locatorLabel?:string;locatorPages?:{page:number;printed:string}[];unresolvedLocators?:string[]};
+export type CitationLocator={locatorStatus?:'verified'|'unresolved'|'whole';locatorLabel?:string;locatorPages?:{page:number;printed:string}[];unresolvedPrintedPages?:(number|string)[];unresolvedLocators?:string[]};
 export type PageTarget=Rect&CitationLocator&{commentaryToken?:boolean;kind:'law'|'case'|'note'|'cross'|'external'|'section';nativeKind?:'body-marker'|'footnote-marker'|'footnote-text';number?:number;targetPage?:number;targetY?:number;noteNumber?:number;noteStart?:number;noteEnd?:number;sourceId?:string;sourcePage?:number;sourceGroup?:string;caseGroup?:string;noteGroup?:string;lawGroup?:string;interactionGroup?:string;firstPage?:number;rects?:Rect[];line?:number;caseNumber?:string;lawKey?:string;articleId?:string;title?:string;label?:string;url?:string;status?:string;articleText?:string;start?:number;end?:number};
 const sectionTargets=sectionData as Record<string,PageTarget[]>;
 type SourceSpan=CitationLocator&{number:number;id:string;sourceId?:string;sourcePage?:number;label:string;noteStart:number;noteEnd:number;rects:(Rect&{line:number})[]};
@@ -32,6 +32,12 @@ const caseSpans=caseSpanData as Record<string,CaseSpan[]>;
 // manuscript page mounts, even while its legacy link map or text is in flight.
 const nestedCrossrefs=crossrefData as unknown as Record<string,[number,number,number,number,number,number,number,string][]>;
 const bundledPages=new Map<number,PageMetadata>();
+let immediateTargets:import('./reader-api').Catalog['immediateTargets'];
+export function installImmediateTargets(targets:typeof immediateTargets){
+  if(targets===immediateTargets)return;
+  immediateTargets=targets;
+  bundledPages.clear();
+}
 function bundledPage(page:number):PageMetadata{
   const found=bundledPages.get(page);
   if(found)return found;
@@ -48,7 +54,11 @@ function bundledPage(page:number):PageMetadata{
   });
   const cross=(nestedCrossrefs[page]||[]).map(([number,noteNumber,targetPage,x,y,w,h,label]):PageTarget=>
     ({kind:'cross',number,noteNumber,targetPage,x,y,w,h,label,title:'제출본 각주 '+number}));
-  const data={lines:[],targets:[...expanded,...works,...cross,...(sectionTargets[page]||[])].filter(box)};
+  const early=(immediateTargets?.[page]??[]).flatMap(target=>{
+    const first=target.rects?.[0];
+    return first?[{...first,...target} as PageTarget]:[];
+  });
+  const data={lines:[],targets:[...early,...expanded,...works,...cross,...(sectionTargets[page]||[])].filter(box)};
   bundledPages.set(page,data);
   return data;
 }
@@ -59,7 +69,7 @@ function sourceTargets(page:number):PageTarget[]{
   return (sourceSpans[page]||[]).filter(s=>s.rects.length>0).map(s=>({
     ...s.rects[0],kind:'note',number:s.number,noteNumber:s.number,sourceGroup:s.id,
     sourceId:s.sourceId,sourcePage:s.sourcePage,noteStart:s.noteStart,noteEnd:s.noteEnd,
-    locatorStatus:s.locatorStatus,locatorLabel:s.locatorLabel,locatorPages:s.locatorPages,unresolvedLocators:s.unresolvedLocators,
+    locatorStatus:s.locatorStatus,locatorLabel:s.locatorLabel,locatorPages:s.locatorPages,unresolvedLocators:s.unresolvedLocators,unresolvedPrintedPages:s.unresolvedPrintedPages,
     title:s.label,label:s.label,rects:s.rects,
   }));
 }
@@ -82,7 +92,7 @@ function registerWorks(page:number,targets:PageTarget[]){
     if(!t.number||t.noteStart===undefined||t.noteEnd===undefined)continue;
     const works=worksByNote.get(t.number)||[];
     if(works.some(work=>work.id===t.sourceGroup))continue;
-    works.push({id:t.sourceGroup,number:t.number,sourceId:t.sourceId,sourcePage:t.sourcePage,locatorStatus:t.locatorStatus,locatorLabel:t.locatorLabel,locatorPages:t.locatorPages,unresolvedLocators:t.unresolvedLocators,label:t.title||t.label||'',noteStart:t.noteStart,noteEnd:t.noteEnd,rects:(t.rects||[t]).map(r=>({...r,line:0}))});
+    works.push({id:t.sourceGroup,number:t.number,sourceId:t.sourceId,sourcePage:t.sourcePage,locatorStatus:t.locatorStatus,locatorLabel:t.locatorLabel,locatorPages:t.locatorPages,unresolvedLocators:t.unresolvedLocators,unresolvedPrintedPages:t.unresolvedPrintedPages,label:t.title||t.label||'',noteStart:t.noteStart,noteEnd:t.noteEnd,rects:(t.rects||[t]).map(r=>({...r,line:0}))});
     worksByNote.set(t.number,works);changed=true;
   }
   if(changed)window.dispatchEvent(new Event('ysg:source-links'));
@@ -147,7 +157,7 @@ export function usePageMetadata(session:Session,query:string,active=true,textAll
     return ()=>{alive=false;clearTimeout(timer);item.release();};
   },[session,query,page,initial,active,attempt,textAllowed]);
   const current=active&&state.token===session.token&&state.query===query?state:undefined;
-  return {data:current?.data??initial,error:current?.error,retry:()=>setAttempt(v=>v+1)};
+  return {data:current?.data??initial,complete:!!current?.data&&!current.error,error:current?.error,retry:()=>setAttempt(v=>v+1)};
 }
 
 export function officialURL(raw?:string){
@@ -216,9 +226,10 @@ export function copyManuscriptSelection(event:React.ClipboardEvent<HTMLElement>)
   event.clipboardData.setData('text/plain',output.join(''));event.preventDefault();
 }
 export function PageLayer({session,query,active=true,fallback=[],label,onTarget,textAllowed=false}:{session:Session;query:string;active?:boolean;fallback?:PageTarget[];label:string;textAllowed?:boolean;onTarget?:(t:PageTarget)=>void}){
-  const {data,error,retry}=usePageMetadata(session,query,active,textAllowed);
+  const {data,complete,error,retry}=usePageMetadata(session,query,active,textAllowed);
   const host=useRef<HTMLDivElement>(null);
   const start=useRef<{x:number;y:number;touch:boolean;dragged:boolean}|null>(null);
+  const pendingClick=useRef<{x:number;y:number;touch:boolean;abort:AbortController;deadline:number}|undefined>(undefined);
   const lastSource=useRef<string|undefined>(undefined);
   const hover=useRef<HTMLSpanElement>(null);
   const highlight=useContext(HighlightContext);
@@ -238,9 +249,12 @@ export function PageLayer({session,query,active=true,fallback=[],label,onTarget,
     }
     onTarget?.(t);
   }
-  function hit(e:React.MouseEvent,touch=false):PageTarget|undefined{
-    const r=host.current!.getBoundingClientRect();if(!r.width||!r.height)return;
-    const p={x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height};
+  function pointerPosition(e:React.MouseEvent){
+    const r=host.current?.getBoundingClientRect();
+    return r&&r.width&&r.height?{x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height}:undefined;
+  }
+  function hitAt(p:{x:number;y:number},touch=false):PageTarget|undefined{
+    const r=host.current?.getBoundingClientRect();if(!r?.width||!r.height)return;
     // An explicitly linked provision or case inside a title keeps its own action.
     const commentary=targets.find(t=>t.commentaryToken&&(t.rects||[t]).some(r=>within(p,r)));
     if(commentary)return commentary;
@@ -263,6 +277,36 @@ export function PageLayer({session,query,active=true,fallback=[],label,onTarget,
     }
     return best;
   }
+  function hit(e:React.MouseEvent,touch=false){
+    const p=pointerPosition(e);
+    return p?hitAt(p,touch):undefined;
+  }
+  function clearPending(){
+    const pending=pendingClick.current;
+    if(!pending)return;
+    pendingClick.current=undefined;
+    pending.abort.abort();
+    window.clearTimeout(pending.deadline);
+  }
+  function deferClick(e:React.MouseEvent,touch:boolean){
+    const point=pointerPosition(e);if(!point)return;
+    clearPending();
+    const abort=new AbortController();
+    pendingClick.current={...point,touch,abort,deadline:window.setTimeout(clearPending,8000)};
+    const options={capture:true,signal:abort.signal};
+    for(const event of ['pointerdown','wheel','keydown','scroll','blur','pagehide'])
+      window.addEventListener(event,clearPending,options);
+  }
+  useLayoutEffect(()=>clearPending,[query,session.token,active]);
+  useLayoutEffect(()=>{
+    const pending=pendingClick.current;
+    if(!pending||(!complete&&!error))return;
+    clearPending();
+    if(!complete||!window.getSelection()?.isCollapsed)return;
+    const target=hitAt(pending,pending.touch);
+    // Opening an external tab must remain within the original user gesture.
+    if(target&&target.kind!=='external')activate(target);
+  },[complete,error,data]);
   function point(e:React.PointerEvent){
     if(start.current&&e.buttons&&Math.hypot(e.clientX-start.current.x,e.clientY-start.current.y)>4)start.current.dragged=true;
     if(!e.buttons&&start.current?.dragged)start.current=null;
@@ -296,6 +340,7 @@ export function PageLayer({session,query,active=true,fallback=[],label,onTarget,
       }
       lastSource.current=group;
       if(t)activate(t);
+      else if(!complete&&!error&&e.detail===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey)deferClick(e,press.touch);
     }}>
     {data?.lines.map((line,i)=>{
       const index=line.index??i,sep=order[index];

@@ -70,6 +70,7 @@ Deno.serve(async req=>{
  else if(meta===null&&src&&/^[A-Za-z0-9_-]{1,80}$/.test(src)&&/^[1-9][0-9]{0,3}$/.test(p)){path=(edition===current&&Number(p)<=Number(reusedPages[src]||0)?legacy:prefix)+'/references/pages/'+src+'/'+p+'.webp';type='image/webp';}
  else if(meta===null&&src===null&&/^[1-9][0-9]{0,2}$/.test(p)&&Number(p)<=pageLimit){path=prefix+'/pages/'+p+'.webp';type='image/webp';}
  else return response(404,'자료를 찾을 수 없습니다.');
+ if(edition===current&&path===current+'/metadata/catalog.json')path='ysg-ver20-040-index/metadata/catalog.json';
  if(edition===current&&path.startsWith(current+'/')&&patchObjects.has(path.slice(current.length+1)))path='ysg-ver20-patch040'+path.slice(current.length);
  const object=await fetch(project+'/storage/v1/object/authenticated/'+bucket+'/'+path,{headers:serviceHeaders});
  if(!object.ok)return response(object.status===400||object.status===404?404:503,'자료를 열 수 없습니다.');

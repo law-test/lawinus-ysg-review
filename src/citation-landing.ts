@@ -4,6 +4,7 @@ export type Locator = {
   locatorStatus?: 'verified' | 'unresolved' | 'whole';
   locatorLabel?: string;
   locatorPages?: LocatorPin[];
+  unresolvedPrintedPages?: (number|string)[];
   unresolvedLocators?: string[];
   sourcePage?: number;
 };

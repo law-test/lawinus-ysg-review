@@ -2,7 +2,7 @@ import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} fro
 import {createRoot} from 'react-dom/client';
 import KuBrand from './ku-brand';
 import {Catalog,Citation,Note,Session,ReaderError,automaticRetryMessage,visit,expiration,privateResource,readSession,storeSession} from './reader-api';
-import {PageLayer,NoteText,useNoteLinks,useWorksRevision,copyManuscriptSelection,worksInNote,printedFootnotes,SourceHighlightScope,type PageTarget} from './page-text';
+import {PageLayer,NoteText,useNoteLinks,useWorksRevision,installImmediateTargets,copyManuscriptSelection,worksInNote,printedFootnotes,SourceHighlightScope,type PageTarget} from './page-text';
 import ContentsSearch from './contents-search';
 import {getPageImage} from './visible-page-cache';
 import ReferencePages from './reference-pages';
@@ -182,7 +182,8 @@ function Workspace({session,catalog,notes:originalNotes}:{session:Session;catalo
   const publicationUrl=publicationPage(citation?.officialUrl||citation?.url||source?.officialUrl||source?.url);
   const landing=literatureLanding(citation,occurrence);
   const preview=landing.page,previews=landing.pages;
-  const pins=occurrence?.locatorPages??citation?.locatorPages,missingPositions=occurrence?.unresolvedLocators??citation?.unresolvedLocators??[];
+  const pins=occurrence?.locatorPages??citation?.locatorPages;
+  const missingPositions=[...(occurrence?.unresolvedPrintedPages??citation?.unresolvedPrintedPages??[]).map(p=>p+'면'),...(occurrence?.unresolvedLocators??citation?.unresolvedLocators??[])];
   const [openFromStart,setOpenFromStart]=useState('');
   const selectionKey=[sourceId,selectedNote?.number,chosen?.group,referenceFocus].join('/');
   const blockedLocator=landing.status==='unresolved'&&source?.available!==false&&openFromStart!==selectionKey;
@@ -398,8 +399,11 @@ function ReadingSession({session}:{session:Session}){
         const metadata=async(key:string)=>(await privateResource(session,new URLSearchParams({metadata:key}),controller.signal)).json();
         catalog??=await metadata('catalog') as Catalog;
         const [citations,checklist]=await Promise.all([metadata('citations'),metadata('review-index')]);
-        if(!controller.signal.aborted)installReviewIndex(checklist);
-        if(!controller.signal.aborted)setData({catalog,notes:citations.notes});
+        if(!controller.signal.aborted){
+          installImmediateTargets(catalog.immediateTargets);
+          installReviewIndex(checklist);
+          setData({catalog,notes:citations.notes});
+        }
       }catch(e){
         if(controller.signal.aborted)return;
         if(e instanceof ReaderError&&e.status===429){

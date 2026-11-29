@@ -159,7 +159,7 @@ export default function ReviewWorkspace(){
   const sourceCitedPages=inlineLocator?.locatorStatus==='verified'&&inlineLocator.locatorPages?.length
     ? inlineLocator.locatorPages
     : mappedPages;
-  const missingPositions:string[]=inlineLocator?.unresolvedLocators??ref?.unresolvedLocators??[];
+  const missingPositions:string[]=[...(inlineLocator?.unresolvedPrintedPages??ref?.unresolvedPrintedPages??[]).map((p:number|string)=>p+'면'),...(inlineLocator?.unresolvedLocators??ref?.unresolvedLocators??[])];
   const unresolved=source?.available!==false&&locatorStatus==='unresolved';
   const relatedRef=(note?.relatedSources||[]).find((r:Obj)=>r.sourceId===sourceId),evidence=ref||relatedRef;
   useEffect(()=>{if(note&&!sourceId){const r=preferredSourceRef({id:note.id,sourceRefs:note.sourceRefs},citationPageMap,sources);if(r){setSourceId(r.sourceId);setSourcePage(sourceLanding(note.id,r.sourceId));}}},[data]);
