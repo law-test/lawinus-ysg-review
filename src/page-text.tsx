@@ -22,7 +22,7 @@ const copySpaces=copySpaceMap as Record<string,Record<string,CopySpacing>>;
 export type Rect={x:number;y:number;w:number;h:number};
 export type TextLine=Rect&{text:string;size?:number;index?:number;spaceAfter?:boolean};
 export type CitationLocator={locatorStatus?:'verified'|'unresolved'|'whole';locatorLabel?:string;locatorPages?:{page:number;printed:string}[];unresolvedPrintedPages?:(number|string)[];unresolvedLocators?:string[]};
-export type PageTarget=Rect&CitationLocator&{commentaryToken?:boolean;kind:'law'|'case'|'note'|'cross'|'external'|'section';nativeKind?:'body-marker'|'footnote-marker'|'footnote-text';number?:number;targetPage?:number;targetY?:number;noteNumber?:number;noteStart?:number;noteEnd?:number;sourceId?:string;sourcePage?:number;sourceGroup?:string;caseGroup?:string;noteGroup?:string;lawGroup?:string;interactionGroup?:string;firstPage?:number;rects?:Rect[];line?:number;caseNumber?:string;lawKey?:string;articleId?:string;title?:string;label?:string;url?:string;status?:string;articleText?:string;start?:number;end?:number};
+export type PageTarget=Rect&CitationLocator&{commentaryToken?:boolean;kind:'law'|'case'|'note'|'cross'|'external'|'section';nativeKind?:'body-marker'|'footnote-marker'|'footnote-text';number?:number;targetPage?:number;targetY?:number;locatorNote?:number;noteNumber?:number;noteStart?:number;noteEnd?:number;sourceId?:string;sourcePage?:number;sourceGroup?:string;caseGroup?:string;noteGroup?:string;lawGroup?:string;interactionGroup?:string;firstPage?:number;rects?:Rect[];line?:number;caseNumber?:string;lawKey?:string;articleId?:string;title?:string;label?:string;url?:string;status?:string;articleText?:string;start?:number;end?:number};
 const sectionTargets=sectionData as Record<string,PageTarget[]>;
 type SourceSpan=CitationLocator&{number:number;id:string;sourceId?:string;sourcePage?:number;label:string;noteStart:number;noteEnd:number;rects:(Rect&{line:number})[]};
 const sourceSpans=sourceSpanData as Record<string,SourceSpan[]>;
@@ -361,7 +361,7 @@ export function PageLayer({session,query,active=true,fallback=[],label,onTarget,
           onClick={e=>{e.stopPropagation();activate(t);}}/>
       </React.Fragment>;
       const url=t.kind==='external'?bibliographyURL(t.url):officialURL(t.url);const name=t.kind==='law'?'조문':t.kind==='case'?'판례':t.kind==='external'?'참고자료':t.kind==='section'?'논문 본문':'각주';
-      const cls='page-link '+t.kind+'-link';const props={className:cls,style:positioning(t),title:targetLabel(t),'data-case-number':t.caseNumber,'data-note-number':t.noteNumber,'aria-label':name+' 열기 · '+targetLabel(t)};
+      const cls='page-link '+t.kind+'-link';const props={className:cls,style:positioning(t),title:targetLabel(t),'data-case-number':t.caseNumber,'data-law-key':t.lawKey,'data-article-id':t.articleId,'data-note-number':t.noteNumber,'aria-label':name+' 열기 · '+targetLabel(t)};
       const id=groupOf(t);
       if(id){
         const focus={tabIndex:(t.firstPage??Number(page))===Number(page)?0:-1,onFocus:()=>highlight.focus(id),onBlur:()=>highlight.focus(undefined)};

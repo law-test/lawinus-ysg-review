@@ -5,7 +5,7 @@ const storageKey='ysg-reader-session';
 export type Session={token:string;expiresAt:string|number};
 declare global {interface Window {__paperReaderSession?:Session|null}}
 export type Toc={title:string;page:number;level:number};
-export type Source={caseNumbers?:string[];id:string;title:string;kind?:string;pageCount?:number;officialUrl?:string;url?:string;available?:boolean;format?:'text'|'pages'};
+export type Source={additionalLinks?:{url:string;label:string}[];caseNumbers?:string[];id:string;title:string;kind?:string;pageCount?:number;officialUrl?:string;url?:string;available?:boolean;format?:'text'|'pages'};
 export type Catalog={immediateTargets?:Record<string,(Partial<PageTarget>&Pick<PageTarget,'kind'|'rects'>)[]>;title:string;subtitle?:string;author?:string;pageCount:number;bodyStartPage:number;searchEnabled?:boolean;toc:Toc[];sources:Source[]};
 export type LocatorPin={page:number;printed:string};
 export type Citation={locatorPages?:LocatorPin[];unresolvedPrintedPages?:(number|string)[];unresolvedLocators?:string[];id:string;page?:number;label?:string;officialUrl?:string;url?:string;excerpt?:string;verified?:boolean;image?:boolean;previewPages?:number[];printedPages?:(string|number)[];locatorStatus?:'verified'|'unresolved'|'whole';locatorLabel?:string;highlights?:{x:number;y:number;w:number;h:number}[]};

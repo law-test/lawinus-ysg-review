@@ -113,12 +113,14 @@ function Workspace({session,catalog,notes:originalNotes}:{session:Session;catalo
   useEffect(()=>{
     const params=new URLSearchParams(location.search);
     const law=params.get('law'),article=params.get('article'),number=params.get('case');
-    if(!(law&&article)&&!number)return;
+    const draft=params.get('draft'),line=params.get('line');
+    if(!(law&&article)&&!draft&&!number)return;
     const ctrl=new AbortController();
     const query=new URLSearchParams({metadata:'page',page:String(initial)});
     privateResource(session,query,ctrl.signal).then(r=>r.json()).then((data:{targets:PageTarget[]})=>{
       if(ctrl.signal.aborted)return;
-      const item=data.targets.find(t=>number?t.kind==='case'&&t.caseNumber===number:t.kind==='law'&&t.lawKey===law&&t.articleId===article);
+      const matches=data.targets.filter(t=>number?t.kind==='case'&&t.caseNumber===number:t.kind==='law'&&(draft?t.status===draft:t.lawKey===law&&t.articleId===article));
+      const item=(line===null?undefined:matches.find(t=>t.line===Number(line)))||matches[0];
       if(item?.kind==='law')setLegal(item);
       if(item?.kind==='case')setCaseTarget(item);
     }).catch(()=>{});
@@ -302,7 +304,7 @@ function Workspace({session,catalog,notes:originalNotes}:{session:Session;catalo
     const n=notes.find(item=>item.number===t.number);
     if(!n){
       if(t.sourceId&&sources.has(t.sourceId)){
-        chooseSource(t.sourceId,fromPage);
+        chooseSource(t.sourceId,fromPage,t.locatorNote);
       }
       return;
     }
@@ -370,6 +372,7 @@ function Workspace({session,catalog,notes:originalNotes}:{session:Session;catalo
         })}</select></label>}
         {chosen?.unavailableCitation&&<p role="status">{chosen.unavailableCitation} · 연결된 원문이 없어 인용 각주를 표시합니다.</p>}
         {selectedNote&&<details ref={noteDetail} key={selectedNote.number} open={chosen?.showNote||(!previewPage&&!citation?.excerpt)}><summary>각주 {selectedNote.number} 원문</summary><p><NoteText text={selectedNote.text} links={noteLinks} onTarget={t=>targetAction(t,referencePage)}/></p></details>}
+        {source?.additionalLinks?.map(link=>{const url=publicationPage(link.url);return url?<p key={url}><a href={url} target="_blank" rel="noopener noreferrer">{link.label}</a></p>:null;})}
         {publicationUrl&&<p><a href={publicationUrl} target="_blank" rel="noopener noreferrer">원출처에서 보기</a></p>}
         {citation?.label&&citation.label!==source?.title&&<p className="citation-location">{citation.label}</p>}
         {citation?.excerpt&&<blockquote>{citation.verified?<mark>{citation.excerpt}</mark>:citation.excerpt}</blockquote>}

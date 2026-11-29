@@ -36,7 +36,7 @@ import type {PdfTarget} from './pdf-viewer-model';
 import {protectedReaderCatalog,protectedReferenceText} from './protected-thesis';
 import './four-pane.css';
 import './reading-controls.css';
-type LegalLink={kind:string;title?:string;label?:string;page?:number;lawKey?:string;articleId?:string;caseNumber?:string;url?:string};
+type LegalLink={kind:string;status?:string;line?:number;title?:string;label?:string;page?:number;lawKey?:string;articleId?:string;caseNumber?:string;url?:string};
 function LegalLinks({targets=[],page}:{targets?:LegalLink[];page:number}){
   const links=new Map<string,string>();
   for(const target of targets){
@@ -44,10 +44,12 @@ function LegalLinks({targets=[],page}:{targets?:LegalLink[];page:number}){
     let href='';
     if(target.kind==='case'&&target.caseNumber)params.set('case',target.caseNumber);
     else if(target.kind==='law'&&target.lawKey&&target.articleId){params.set('law',target.lawKey);params.set('article',target.articleId);}
-    else if(target.kind==='external'&&target.url){
+    else if(target.kind==='law'&&['proposal','bill-proposal','draft-provision'].includes(target.status||'')){params.set('draft',target.status!);}
+    else if((target.kind==='external'||target.kind==='law')&&target.url){
       try{const u=new URL(target.url);if(u.protocol==='https:'&&!u.username&&!u.password)href=u.href;}catch{}
       if(!href)continue;
     }else continue;
+    if(!href&&target.kind==='law'&&target.line!==undefined)params.set('line',String(target.line));
     links.set(href||'/?'+params.toString(),target.title||target.label||target.caseNumber||'조문 원문');
   }
   return links.size?<div className="source-chips" aria-label="관련 조문과 판례">{[...links].map(([href,title])=><a key={href} href={href} target="_blank" rel="noopener noreferrer">{title} ↗</a>)}</div>:null;
@@ -189,11 +191,11 @@ export default function ReviewWorkspace(){
     return pages[0]?.page||(reference?.locatorStatus==='verified'?reference.targetPage:undefined)||1;
   }
 
-  function openLibrarySource(id:string,bibId=''){
+  function openLibrarySource(id:string,bibId='',noteNumber?:number){
     const cited=originalNotes.filter(n=>n.sourceRefs?.some((v:Obj)=>v.sourceId===id));
     const verified=cited.filter(n=>citedPages(citationPageMap[n.id]?.[id]).length||
       n.sourceRefs.some((v:Obj)=>v.sourceId===id&&v.locatorStatus==='verified'));
-    const n=verified.find(n=>n.page===page)||verified[0]||cited.find(n=>n.page===page)||cited[0];
+    const n=cited.find(n=>n.number===noteNumber)||verified.find(n=>n.page===page)||verified[0]||cited.find(n=>n.page===page)||cited[0];
     setBibliographyId(bibId);setInlineLocator(undefined);setBrowseUnverified(false);
     setTextTranslation('');setActive(n?.id||'');setSourceId(id);setSourcePage(sourceLanding(n?.id||'',id));
     setTab('source');setMetadataVisibility(true);
@@ -255,6 +257,7 @@ export default function ReviewWorkspace(){
           {locatorStatus==='verified'&&missingPositions.length>0&&<p className="evidence-label">일부 인용 위치는 원전에서 확인하지 못했습니다. {missingPositions.join(', ')}</p>}
           {unresolved&&<div className="evidence-label" role="status">인용 위치를 확인하지 못했습니다.{(inlineLocator?.locatorLabel||ref?.locatorLabel)&&' · '+(inlineLocator?.locatorLabel||ref?.locatorLabel)} {!browseUnverified&&<button onClick={()=>setBrowseUnverified(true)}>수납한 원문 처음부터 열기</button>}</div>}
           {locatorStatus==='whole'&&source.available!==false&&<div className="evidence-label">특정 인용면을 지정하지 않은 자료입니다.</div>}
+          {source.additionalLinks?.map((link:{url:string;label:string})=>{const url=sourceExternalUrl({officialUrl:link.url});return url?<p key={url} className="evidence-label"><a href={url} target="_blank" rel="noopener noreferrer">{link.label}</a></p>:null;})}
           {source.displayNotice&&<div className="evidence-label">{source.displayNotice}{source.officialCase&&externalSourceHref&&<> · <a href={externalSourceHref} target="_blank" rel="noopener noreferrer">{source.officialCase.provenance==='mirror'?'보존 사본 출처 열기 ↗':'공식 출처 열기 ↗'}</a></>}</div>}{source.available===false?<div className="empty-state"><h3>{source.title}</h3><p>{source.unavailableCase?'판결문 전문을 확보하지 못했습니다.':'보유 원문 파일이 없는 자료입니다.'}</p>{externalSourceHref&&<a href={externalSourceHref} target="_blank" rel="noopener noreferrer">{source.unavailableCase?'공식 사이트에서 판례 검색 ↗':'자료 제공·검색 페이지 열기 ↗'}</a>}</div>:unresolved&&!browseUnverified?null:source.kind==='pdf'?<><div className="pane-toolbar source-toolbar"><Pager page={sourcePage} total={source.pages||1} onChange={setSourcePage}/><div className="toolbar-spacer"/><button aria-label="참고문헌 축소" onClick={()=>setSourceZoom(Math.max(.7,sourceZoom-.15))}>−</button><button title="참고문헌 너비에 맞추기" onClick={()=>setSourceZoom(1)}>{Math.round(sourceZoom*100)}%</button><button aria-label="참고문헌 확대" onClick={()=>setSourceZoom(Math.min(2,sourceZoom+.15))}>＋</button><button className={placing==='source'?'selected':''} onClick={()=>setPlacing(placing==='source'?false:'source')}>▧ 원전 메모</button></div>{source.displayMode==='excerpt'&&<div className="evidence-label">{excerptPageLabel(source,sourcePage)}</div>}{placing==='source'&&<div className="placement-hint">원전에서 메모 위치를 눌러 주세요.<button onClick={()=>setPlacing(false)}>취소</button></div>}<ParallelSourceReader sourceId={sourceId} page={sourcePage} onPageChange={setSourcePage}><PdfPane id={sourceId} protectedImages={source.protectedImages===true} page={sourcePage} total={source.pages||1} zoom={sourceZoom} onZoomChange={setSourceZoom} quickTools={compact||!visibleSurfaces.tools} onPageChange={setSourcePage} highlights={sourceHighlights} pins={memos.filter(m=>m.anchorType==='source'&&m.sourceId===sourceId)} onPin={selectMemo} placing={placing==='source'} onPlace={(x,y,placedPage)=>newMemo('source',{x,y,page:placedPage})} label="참고문헌"/></ParallelSourceReader></>:<div className="text-source"><button onClick={()=>newMemo('source')}>＋ 자료 메모</button><CitedTextSource key={active+'-'+sourceId} text={textBlocks.join('\n\n')||'자료를 불러오는 중…'} blocks={textBlocks} position={locatorStatus==='verified'?sourcePage:undefined} sections={citationEntry?.textSections} locator={reviewCommentary[active]?.sourceId===sourceId?reviewCommentary[active]:undefined} focus={sourceTextFocus?.noteId===active&&sourceTextFocus?.sourceId===sourceId?sourceTextFocus:undefined}/></div>}</>:null}
       {!source&&!textTranslation&&<div className="empty-state">{bibliography?<><h3>참고문헌 원전</h3><p>{bibliography.text}</p><p>{bibliography.status==='candidate'?'제목이 다른 연결 후보가 있습니다. 상세정보에서 서지를 확인해 주세요.':'이 참고문헌의 원문 파일을 확보하지 못했습니다.'}</p><button onClick={openMetadata}>참고문헌 상세정보</button></>:'각주에서 참고문헌을 선택해 주세요.'}</div>}
       </div></section>
@@ -264,6 +267,7 @@ export default function ReviewWorkspace(){
         {paragraph||proposal?<><div className="revision-summary"><button onClick={()=>{setParagraphId('');setProposalId('');}}>‹ 수정안 목록</button><span>PDF {paragraph?.page||proposal?.page}쪽</span>{proposal&&<span>{proposal.priority}</span>}</div>
           {!paragraph&&proposal&&<><RevisionComparison before={proposal.before} after={proposal.after} reason={proposal.reason}/>{proposal.applyUnsupportedReason&&<p className="revision-context-note">{proposal.applyUnsupportedReason}</p>}</>}
           {!!paragraphCaseSources.length&&<div className="citation-card"><b>이 문단의 연결 판례</b><div className="source-chips">{paragraphCaseSources.map(s=><button key={s.id} onClick={()=>openLibrarySource(s.id)}>{s.title}{s.available===false?' · 전문 미확보':s.officialCase?.coverage==='partial'?' · 일부 수록':''}</button>)}</div></div>}
+          {!!data?.paragraphLiterature?.[paragraphId]?.length&&<div className="citation-card"><b>이 문단에서 인용한 문헌</b><div className="source-chips">{data.paragraphLiterature[paragraphId].map((link:{sourceId:string;noteNumber:number;label:string})=><button key={link.sourceId+'-'+link.noteNumber} onClick={()=>openLibrarySource(link.sourceId,'',link.noteNumber)}>{link.label} · 각주 {link.noteNumber}</button>)}</div></div>}
           {paragraph&&<LegalLinks targets={data?.legalTargets?.[paragraph.id]} page={paragraph.page}/>}
           {paragraph&&<SharedEditEditor editionId={data?.meta?.humanHwpSha256||'ysg-ver20-20261129'} key={paragraph.id} kind="paragraph" targetId={paragraph.id} originalText={paragraph.text} proposalBeforeText={proposal?.before} proposalDisplayText={proposal?.after} proposalReason={proposal?.reason} proposalApplyText={proposal?.applyText} proposalUnsupportedReason={proposal?.applyUnsupportedReason} current={shared[paragraph.id]} onSaved={sharedSaved} onMemo={draft=>newMemo('thesis',{page:paragraph.page,quote:draft})}/>}
         </>:<><h3>수정안</h3><input className="revision-list-filter" placeholder="본문·각주·수정내용·이유 검색" value={revisionQuery} onChange={e=>setRevisionQuery(e.target.value)}/>{!proposals.length&&!savedChanges.length&&<p className="empty-state">아직 저장된 수정이 없습니다. 본문의 문단이나 각주를 선택해 수정할 수 있습니다.</p>}
