@@ -16,7 +16,7 @@ import {folioLabel,folioDescription,lastPrintedFolio,lastRomanFolio,sheetForFoli
 import './reader.css';
 import {commentaryLocation} from './commentary-locations';
 import {preserveReadingPosition} from './reading-position';
-import {knownPages, literatureLanding, selectBibliographyCitation, type Locator} from './citation-landing';
+import {literatureLanding, selectBibliographyCitation, type Locator} from './citation-landing';
 import {initialPaperPage} from './initial-page';
 import {ChecklistButton,ReviewChecklist,RevisionMarkers,RevisionPanel,installReviewIndex,showChecklistOnArrival,type ActiveRevision,type Anchor} from './review-history';
 
@@ -188,7 +188,7 @@ function Workspace({session,catalog,notes:originalNotes}:{session:Session;catalo
   const selectionKey=[sourceId,selectedNote?.number,chosen?.group,referenceFocus].join('/');
   const blockedLocator=landing.status==='unresolved'&&source?.available!==false&&openFromStart!==selectionKey;
   const previewPage=blockedLocator?undefined:preview??(source?.pageCount?1:undefined);
-  const bibliographyNotes=useMemo(()=>chosen?.bibliography&&sourceId?notes.filter(n=>knownPages(n.sources.find(c=>c.id===sourceId)).length):[],[chosen?.bibliography,sourceId,notes]);
+  const bibliographyNotes=useMemo(()=>chosen?.bibliography&&sourceId?notes.filter(n=>n.sources.some(c=>c.id===sourceId)):[],[chosen?.bibliography,sourceId,notes]);
   const caseOnFile=catalogCase(sourceId,source??undefined,selectedNote?.caseNumbers);
   const listedCase=landing.status==='verified'||blockedLocator?undefined:caseOnFile;
   const focusListedCase=Boolean(!chosen?.noteOnly&&listedCase&&(!chosen?.showNote||selectedNote?.sources.length===1));
@@ -366,7 +366,7 @@ function Workspace({session,catalog,notes:originalNotes}:{session:Session;catalo
       <section className={'source-dialog'+(chosen?.showNote?' showing-note':'')} ref={sourceScroll}><h2 data-source-group={entry?.group} data-source-id={sourceId}>{chosen?.citationTitle||(entry?.group?entry.title:undefined)||source?.title||(selectedNote?'각주 '+selectedNote.number:'이 쪽의 인용자료')}</h2>
         {chosen?.bibliography&&bibliographyNotes.length>0&&<label className="bibliography-cited-at">인용한 각주 <select aria-label="이 문헌을 인용한 각주" value={selectedNote?.number||''} onChange={e=>sourceId&&chooseSource(sourceId,referencePage,Number(e.target.value))}>{bibliographyNotes.map(n=>{
           const c=n.sources.find(item=>item.id===sourceId)!;
-          return <option key={n.number} value={n.number}>각주 {n.number}{c.locatorLabel?' · '+c.locatorLabel:c.printedPages?.length?' · '+c.printedPages.join(', ')+'면':''}</option>;
+          return <option key={n.number} value={n.number}>각주 {n.number}{c.locatorLabel?' · '+c.locatorLabel:c.printedPages?.length?' · '+c.printedPages.join(', ')+'면':''}{c.locatorStatus==='unresolved'?' (위치 미확인)':''}</option>;
         })}</select></label>}
         {chosen?.unavailableCitation&&<p role="status">{chosen.unavailableCitation} · 연결된 원문이 없어 인용 각주를 표시합니다.</p>}
         {selectedNote&&<details ref={noteDetail} key={selectedNote.number} open={chosen?.showNote||(!previewPage&&!citation?.excerpt)}><summary>각주 {selectedNote.number} 원문</summary><p><NoteText text={selectedNote.text} links={noteLinks} onTarget={t=>targetAction(t,referencePage)}/></p></details>}

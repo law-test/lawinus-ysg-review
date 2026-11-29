@@ -151,7 +151,7 @@ export default function ReviewWorkspace(){
   const sourceChoices=useRef<Record<string,string>>({});
   const noteProposal=proposals.find(p=>p.id==='FN'+Number(active.slice(3)));
   const paragraphTargets:PdfTarget[]=useMemo(()=>manuscript.flatMap(p=>p.rects.map(r=>({page:r.page,rect:r.rect as [number,number,number,number],noteId:p.id,number:p.order,kind:'paragraph'}))),[data]);
-  const verifiedBibliographyNotes=useMemo(()=>bibliographyId&&sourceId?originalNotes.filter(n=>n.sourceRefs?.some((r:Obj)=>r.sourceId===sourceId&&r.locatorStatus==='verified')):[],[bibliographyId,sourceId,originalNotes]);
+  const bibliographyNotes=useMemo(()=>bibliographyId&&sourceId?originalNotes.filter(n=>n.sourceRefs?.some((r:Obj)=>r.sourceId===sourceId)):[],[bibliographyId,sourceId,originalNotes]);
   const sourceRefs=note?citedSourceRefs({id:note.id,sourceRefs:note.sourceRefs},citationPageMap,sources.map(s=>({id:s.id}))):[],ref=sourceRefs.find(r=>r.sourceId===sourceId);
   const citationEntry=citationPageMap[active]?.[sourceId];
   const locatorStatus=inlineLocator?.locatorStatus||ref?.locatorStatus;
@@ -249,9 +249,9 @@ export default function ReviewWorkspace(){
       <section className="source-viewer-pane" aria-label="참고문헌 원전"><div className="pane-region-heading"><span>참고문헌 원전</span><div className="source-heading-actions"><button className="equal-width-control" onClick={equalizeDocuments} aria-label="논문과 참고문헌 화면 너비를 같게 맞추기" title="논문과 참고문헌 화면 너비를 같게 맞추기">같은 폭</button><button ref={metadataOpener} aria-controls="reference-metadata" aria-expanded={visibleSurfaces.metadata} onClick={()=>{setTab('source');openMetadata();}}>각주 상세정보</button></div></div><div className="source-reader-body">
 
         {textTranslation?<ParallelSourceReader sourceId={textTranslation} page={1} onPageChange={()=>{}}/>:source?<>
-          {bibliographyId&&verifiedBibliographyNotes.length>0&&<label className="evidence-label">인용한 각주 <select aria-label="이 문헌을 인용한 각주" value={active} onChange={event=>{
+          {bibliographyId&&bibliographyNotes.length>0&&<label className="evidence-label">인용한 각주 <select aria-label="이 문헌을 인용한 각주" value={active} onChange={event=>{
             const id=event.target.value;setActive(id);setInlineLocator(undefined);setBrowseUnverified(false);setSourcePage(sourceLanding(id,sourceId));
-          }}>{verifiedBibliographyNotes.map(n=><option key={n.id} value={n.id}>각주 {n.number}{n.sourceRefs.find((v:Obj)=>v.sourceId===sourceId)?.locatorLabel?' · '+n.sourceRefs.find((v:Obj)=>v.sourceId===sourceId).locatorLabel:''}</option>)}</select></label>}
+          }}>{bibliographyNotes.map(n=>{const r=n.sourceRefs.find((v:Obj)=>v.sourceId===sourceId);return <option key={n.id} value={n.id}>각주 {n.number}{r?.locatorLabel?' · '+r.locatorLabel:''}{r?.locatorStatus==='unresolved'?' (위치 미확인)':''}</option>;})}</select></label>}
           {locatorStatus==='verified'&&missingPositions.length>0&&<p className="evidence-label">일부 인용 위치는 원전에서 확인하지 못했습니다. {missingPositions.join(', ')}</p>}
           {unresolved&&<div className="evidence-label" role="status">인용 위치를 확인하지 못했습니다.{(inlineLocator?.locatorLabel||ref?.locatorLabel)&&' · '+(inlineLocator?.locatorLabel||ref?.locatorLabel)} {!browseUnverified&&<button onClick={()=>setBrowseUnverified(true)}>수납한 원문 처음부터 열기</button>}</div>}
           {locatorStatus==='whole'&&source.available!==false&&<div className="evidence-label">특정 인용면을 지정하지 않은 자료입니다.</div>}
