@@ -262,6 +262,8 @@ export function PageLayer({session,query,active=true,fallback=[],label,onTarget,
     if(citation)return citation;
     const direct=directTargets.find(t=>(t.rects||[t]).some(rect=>within(p,rect)));
     const source=sourceTargetAtPoint(targets,p);
+    // Printed bibliography choices share their glyphs with the cited law number.
+    if(source?.sourceGroup?.startsWith('bibliography-'))return source;
     if(direct&&(!source||direct.kind!=='note'))return direct;
     if(source)return source;
     const note=targets.find(t=>t.noteGroup&&t.rects?.some(rect=>within(p,rect)));
