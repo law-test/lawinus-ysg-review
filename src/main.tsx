@@ -181,6 +181,10 @@ function Workspace({session,catalog,notes:originalNotes}:{session:Session;catalo
   const noteLinks=useNoteLinks(session,selectedNote);
   const citation:Citation|undefined=entry?.citation||selectedNote?.sources.find(s=>s.id===sourceId);
   const source=sourceId?sources.get(sourceId):null;
+  const auditGroup=chosen?.group || entry?.group;
+  const auditSegment=selectedNote?.citationSegments?.find(item=>item.sourceGroup===auditGroup && item.sourceId===sourceId);
+  const citationAudit=auditSegment ? auditSegment.citationAudit : citation?.citationAudit;
+  const auditUrl=publicationPage(citationAudit?.url);
   const publicationUrl=publicationPage(citation?.officialUrl||citation?.url||source?.officialUrl||source?.url);
   const landing=literatureLanding(citation,occurrence);
   const preview=landing.page,previews=landing.pages;
@@ -372,13 +376,14 @@ function Workspace({session,catalog,notes:originalNotes}:{session:Session;catalo
         })}</select></label>}
         {chosen?.unavailableCitation&&<p role="status">{chosen.unavailableCitation} · 연결된 원문이 없어 인용 각주를 표시합니다.</p>}
         {selectedNote&&<details ref={noteDetail} key={selectedNote.number} open={chosen?.showNote||(!previewPage&&!citation?.excerpt)}><summary>각주 {selectedNote.number} 원문</summary><p><NoteText text={selectedNote.text} links={noteLinks} onTarget={t=>targetAction(t,referencePage)}/></p></details>}
+        {citationAudit&&<section className="reference-page-guide" aria-label="각주 원전 대조"><strong>{citationAudit.label}</strong><p>{citationAudit.finding}</p>{auditUrl&&<a href={auditUrl} target="_blank" rel="noopener noreferrer">대조 자료 열기</a>}</section>}
         {source?.additionalLinks?.map(link=>{const url=publicationPage(link.url);return url?<p key={url}><a href={url} target="_blank" rel="noopener noreferrer">{link.label}</a></p>:null;})}
         {publicationUrl&&<p><a href={publicationUrl} target="_blank" rel="noopener noreferrer">원출처에서 보기</a></p>}
         {citation?.label&&citation.label!==source?.title&&<p className="citation-location">{citation.label}</p>}
-        {citation?.excerpt&&<blockquote>{citation.verified?<mark>{citation.excerpt}</mark>:citation.excerpt}</blockquote>}
+        {!citationAudit&&citation?.excerpt&&<blockquote>{citation.verified?<mark>{citation.excerpt}</mark>:citation.excerpt}</blockquote>}
         {listedCase&&!chosen?.noteOnly&&<CasePane session={session} number={listedCase} locator={occurrence??citation} focusKey={referenceFocus} focusJudgment={focusListedCase} renderReference={renderCasePages}/>}
         {!listedCase&&!chosen?.noteOnly&&landing.status==='verified'&&missingPositions.length>0&&<p className="reference-page-guide">일부 인용 위치는 원전에서 확인하지 못했습니다. {missingPositions.join(', ')}</p>}
-        {!listedCase&&!chosen?.noteOnly&&landing.status==='unresolved' &&source?.available!==false&&<div className="reference-page-guide" role="status">인용 위치를 확인하지 못했습니다.{(occurrence?.locatorLabel||citation?.locatorLabel)&&' · '+(occurrence?.locatorLabel||citation?.locatorLabel)} {blockedLocator&&<button type="button" onClick={()=>setOpenFromStart(selectionKey)}>수납한 원문 처음부터 열기</button>}</div>}
+        {!listedCase&&!chosen?.noteOnly&&landing.status==='unresolved' &&source?.available!==false&&<div className="reference-page-guide" role="status">수납본에서 인용 위치를 지정하지 못했습니다.{(occurrence?.locatorLabel||citation?.locatorLabel)&&' · '+(occurrence?.locatorLabel||citation?.locatorLabel)} {blockedLocator&&<button type="button" onClick={()=>setOpenFromStart(selectionKey)}>수납한 원문 처음부터 열기</button>}</div>}
         {!listedCase&&!chosen?.noteOnly&&landing.status==='whole'&&source?.available!==false&&<p className="reference-page-guide">특정 인용면을 지정하지 않은 자료입니다.</p>}
         {!listedCase&&!blockedLocator&&(previewPage||source?.format==='text')&&sourceId&&!chosen?.noteOnly&&<ReferencePages key={sourceId} session={session} sourceId={sourceId} onLawTarget={t=>{setCaseTarget(null);setLegal(t);setList(false);}} initialPage={previewPage||1} explicitPage={preview} noteNumber={selectedNote?.number} citationPages={previews} pins={pins} highlightPage={citation?.page} highlights={citation?.highlights} focusCitation={true} focusKey={selectedNote?.number+'/'+previewPage+'/'+referenceFocus} renderPage={(p,canonicalId,onReady)=><Photo session={session} label={'참고문헌 PDF '+p+'쪽'} query={new URLSearchParams({source:canonicalId,page:String(p)}).toString()} onReady={onReady}/>}/>}
         {!source&&!selectedNote&&<p>이 쪽에 연결된 인용자료가 없습니다.</p>}
