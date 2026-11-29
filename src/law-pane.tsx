@@ -1,6 +1,7 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {privateResource,type Session} from './reader-api';
 import {officialURL,type PageTarget} from './page-text';
+import {additionalPublisher} from './citation-links';
 import {getPageImage} from './visible-page-cache';
 import {readerLawEditions as LAW_VERSIONS} from './verified-law-targets';
 import './law-pane.css';
@@ -54,12 +55,14 @@ export default function LawPane({session,target,onClose}:{session:Session;target
     }).catch(e=>{if(!c.signal.aborted)setError(e instanceof Error?e.message:'법령 원문을 불러오지 못했습니다.');});return()=>c.abort();
   },[session,selectedKey,attempt,proposal]);
   useLayoutEffect(()=>{if(!record||record.key!==selectedKey)return;setNotice('');if(article.startsWith('supplement-')&&selectedKey!==linkedLawKey(target))return;if(article&&!jump(host.current,article))setNotice('이 판본에서 '+(target.label||'인용 조문')+'을 찾지 못했습니다. 법령명·판본·본문과 부칙의 구분을 확인해 주세요.');},[record,selectedKey,article,target]);
-  const targetUrl=officialURL(target.url);
+  const targetUrl=officialURL(target.url)||additionalPublisher(target.url)?.href;
   const deepLink=targetUrl?new URL(targetUrl):null;
   const citedEdition=selectedKey&&selectedKey===linkedLawKey(target);
   const edition=LAW_VERSIONS.find(v=>v.key===selectedKey);
   const exactArticle=citedEdition&&!!target.articleId&&!!deepLink;
-  const url=exactArticle?targetUrl:officialURL(edition?.officialUrl)||targetUrl;
+  const editionUrl=record?.officialUrl||edition?.officialUrl;
+  const url=exactArticle?targetUrl:officialURL(editionUrl)||additionalPublisher(editionUrl)?.href||targetUrl;
+  const publisher=additionalPublisher(url);
   const choices=LAW_VERSIONS.filter(v=>v.status==='current'||v.status==='foreign'||v.key===linkedLawKey(target));
   const unidentified=!selectedKey&&!proposal;
   const unavailableNotice:Record<string,string>={
@@ -76,8 +79,8 @@ export default function LawPane({session,target,onClose}:{session:Session;target
     {proposal?<><p className="law-scope">{bill?'이 인용은 국회 발의 개정안에 관한 논문의 설명입니다. 현행 법령이나 필자의 부록 시안과 구별하여 원문 쪽을 표시합니다.':'이 자료는 필자의 입법시안이며 현행 법령이 아닙니다. 논문에 기재된 제안 원문을 표시합니다.'}</p>{target.targetPage?<><button onClick={()=>jump(host.current,'proposal-'+target.targetPage)}>인용 부분으로 돌아가기</button><ProposalPages session={session} page={target.targetPage} bill={bill}/></>:<p>논문에서 이 인용의 쪽을 확인해 주세요.</p>}</>:<>
       {unidentified&&<p className="law-scope" role="status">{unavailable||(target.status==='historical'?'이 인용은 연혁법령 또는 부칙에 관한 것으로, 적용 판본이 특정되지 않았습니다. 현재 조문으로 자동 대체하지 않습니다.':target.status==='foreign'?'외국 법령입니다. 이 법령의 전문은 아래 공식 원문에서 확인할 수 있습니다.':'이 인용의 법령명을 확정하지 못했습니다. 읽으려는 법령을 직접 선택해 주세요.')}</p>}
       {!unavailable&&(!unidentified||target.status!=='foreign')&&<label className="law-select">{unidentified?'열람할 법령 선택':'법령 판본'}<select value={selectedKey} onChange={e=>{setSelectedKey(e.target.value);setNotice('');}}><option value="">법령 선택</option>{selectedKey&&!choices.some(v=>v.key===selectedKey)&&<option value={selectedKey}>{LAW_VERSIONS.find(v=>v.key===selectedKey)?.name} · 연결된 연혁판본</option>}{choices.map(v=><option key={v.key} value={v.key}>{v.name} · {v.status==='foreign'?'외국 법령':date(v.effectiveDate)+' 시행'}</option>)}</select></label>}
-      {record&&<><p className="law-version">{record.status==='current'?'현행 판본':record.status==='foreign'?'외국법 원문':'연결된 연혁판본'} · {record.versionLabel||('시행 '+date(record.effectiveDate))}</p><p className="law-source">{record.sourceLabel} · 확인 {record.retrievedAt}</p><p className="law-scope">{record.status==='current'?'현재 시행 중인 법령입니다. 논문이 다루는 사건 당시의 적용법령과는 다를 수 있습니다.':record.status==='foreign'?'공식 외국어 원문입니다. 한국법 및 한국어 번역문과 구별하여 열람해 주세요.':'논문의 기존 링크가 가리키는 판본입니다. 오늘의 현행법과 구별하여 열람해 주세요.'} {record.scope}</p>{record.currentKey&&record.currentKey!==record.key&&<button onClick={()=>setSelectedKey(record.currentKey!)}>오늘의 현행 판본 열기</button>}</>}
-      {url&&<a className="law-official" href={url} target="_blank" rel="noopener noreferrer">공식 원문에서도 보기 ↗</a>}
+      {record&&<><p className="law-version">{record.status==='current'?'현행 판본':record.status==='foreign'?'외국법 원문':'연결된 연혁판본'} · {record.versionLabel||('시행 '+date(record.effectiveDate))}</p><p className="law-source">{record.sourceLabel} · 확인 {record.retrievedAt}</p><p className="law-scope">{record.status==='current'?'현재 시행 중인 법령입니다. 논문이 다루는 사건 당시의 적용법령과는 다를 수 있습니다.':record.status==='foreign'?'외국어 원문입니다. 한국법 및 한국어 번역문과 구별하여 열람해 주세요.':'논문의 기존 링크가 가리키는 판본입니다. 오늘의 현행법과 구별하여 열람해 주세요.'} {record.scope}</p>{record.currentKey&&record.currentKey!==record.key&&<button onClick={()=>setSelectedKey(record.currentKey!)}>오늘의 현행 판본 열기</button>}</>}
+      {url&&<a className="law-official" href={url} target="_blank" rel="noopener noreferrer">{publisher?publisher.name+'에서 보기':'공식 원문에서도 보기'} ↗</a>}
       {record&&<form className="law-jump" onSubmit={e=>{e.preventDefault();const m=jumpInput.match(/(?:제\s*)?(\d+)(?:\s*조)?(?:\s*(?:의|-)\s*(\d+))?/);const id=m?String(Number(m[1]))+(m[2]?'-'+Number(m[2]):''):'';setNotice(id&&jump(host.current,id)?'':'입력한 조문을 이 판본에서 찾지 못했습니다.');}}><label>조문 이동<input aria-label="이동할 조문 번호" value={jumpInput} onChange={e=>setJumpInput(e.target.value)} placeholder="150 또는 3조의2"/></label><button type="submit">이동</button><button type="button" onClick={()=>setNotice(jump(host.current,article)?'':'이 판본에서 인용 조문을 찾지 못했습니다.')}>인용 조문으로 돌아가기</button></form>}
       {notice&&<p className="law-scope" role="status">{notice}</p>}{error?<p className="law-status" role="status">{error} <button onClick={()=>setAttempt(n=>n+1)}>다시 불러오기</button></p>:selectedKey&&!record?<p role="status">법령 전문을 불러오는 중…</p>:null}
       {record&&<div className="law-original">{record.articles.map((b,i)=>b.type==='heading'?<h3 className="law-division" key={'heading-'+i}>{b.text}</h3>:<article key={b.id||i} data-law-id={b.id} className={b.id===article?'law-article cited':'law-article'}><h3>{b.title}</h3>{b.paragraphs?.map((p,j)=><p key={j}>{p}</p>)}</article>)}{!!record.supplements?.length&&<h3 className="law-division">부칙</h3>}{record.supplements?.map((b,i)=><article className="law-supplement" key={b.id||i} data-law-id={b.id}><h3>{b.title}</h3>{b.paragraphs?.map((p,j)=><p key={j} data-law-id={supplementArticle(b,p)} className={supplementArticle(b,p)===article?'cited':undefined}>{p}</p>)}</article>)}</div>}

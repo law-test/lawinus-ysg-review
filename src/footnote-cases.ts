@@ -9,7 +9,7 @@ const notes=index.notes as Record<string,string[]>;
 const printed=index.targets as Record<string,PageTarget[]>;
 const locations=originals as Record<string,CaseOriginal>;
 
-export function casesInNote(number?:number):string[]{return notes[String(number)]??[];}
+export function casesInNote(number?:number,loaded?:string[]):string[]{return loaded??notes[String(number)]??[];}
 export function caseOriginal(number:string){return locations[number];}
 // A decision named inside a publication title keeps a link on its docket digits.
 export function docketInTitle(page:number,number:string,start:number,end:number,note?:number){

@@ -9,6 +9,7 @@
 .page-source-part[data-case-group]{box-sizing:border-box;border-bottom:1px dotted #8b283f80}
 .page-text-layer .case-link[data-case-group]{border-bottom:0}
 .page-source-part.is-highlighted{background:#8b203925;box-shadow:inset 0 -1px #8b2039a6}
+.page-source-part.is-highlighted[data-footnote-group]{box-shadow:none}
 .page-text-layer .source-link:focus-visible{outline:2px solid #8b2039;background:transparent}
 .page-text-layer .note-link{border-bottom:1px dotted #8b283fbd}
 @media(max-width:760px){.source-dialog.showing-note h2{position:static}}

@@ -12,6 +12,7 @@
 .continuous-pdf.selection-mode .textLayer :is(span,br){cursor:text}.continuous-pdf-page.has-citation-hover,.continuous-pdf-page.has-citation-hover .textLayer :is(span,br){cursor:pointer}
 .continuous-pdf.placing .continuous-pdf-page,.continuous-pdf.placing .textLayer :is(span,br){cursor:crosshair}.continuous-pdf.placing .textLayer{pointer-events:none}
 .citation-hover-region{position:absolute;box-sizing:border-box;border:1px solid #8b00298c;background:#efcbd553;outline:1px solid #8b00292b;pointer-events:none;mix-blend-mode:multiply}
+.citation-hover-region[data-citation-group^="note-"]{border:0;outline:0;background:#8b203925}
 .citation-keyboard-link{position:absolute;z-index:4;pointer-events:none;outline:0!important;text-decoration:none!important;border:0!important;background:transparent!important}
 .citation-keyboard-link:focus-visible{outline:2px solid #8b0029!important;outline-offset:2px}
 .citation-hover-tooltip{position:absolute;z-index:9;margin-top:5px;padding:4px 8px;border-radius:4px;background:#38282e;color:white;font-size:calc(10px * var(--review-font-scale,1.5));line-height:1.4;white-space:nowrap;pointer-events:none;box-shadow:0 2px 8px #0002}

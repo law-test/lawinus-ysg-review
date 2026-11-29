@@ -7,6 +7,7 @@ import {pageProposalMarkers,placeProposalMarkers,proposalLabel,type ProposalIndi
 import './proposal-indicators.css';
 import {drawProtectedThesisPage} from './protected-thesis';
 import {copyProtectedSelection,COPY_EDITION} from './protected-copy';
+import {keyboardTargetsByPage,pdfTargetGroup} from './pdf-viewer-model';
 type Obj=Record<string,any>;
 type Pin={id:string;page:number|null;x:number|null;y:number|null;text:string;status:string;[key:string]:any};
 const NO_BIBLIOGRAPHY_IDS:ReadonlySet<string>=new Set();
@@ -21,13 +22,27 @@ const pdfRuntime=createPdfRuntimeCache(async attempt=>{
 });
 const pdfModule=()=>pdfRuntime.get();
 type Props={id:string;protectedImages?:boolean;page:number;total:number;zoom?:number;onZoomChange?:(zoom:number)=>void;quickTools?:boolean;pageSizes?:{page:number;width:number;height:number}[];highlights?:Obj[];targets?:PdfTarget[];pins?:Pin[];onPageChange:(page:number)=>void;onTarget?:(id:string)=>void;onPin?:(pin:any)=>void;onPlace?:(x:number,y:number,page:number)=>void;placing?:boolean;label?:string;proposalIndicators?:Record<string,ProposalIndicator>;bibliographyIds?:ReadonlySet<string>;onProposal?:(proposalId:string)=>void};
+type CitationSelection = {
+  hover:PdfTarget|null;
+  focused:PdfTarget|null;
+  point:React.Dispatch<React.SetStateAction<PdfTarget|null>>;
+  focus:React.Dispatch<React.SetStateAction<PdfTarget|null>>;
+  keyboard:Map<number,PdfTarget[]>;
+};
+const CitationContext = React.createContext<CitationSelection|null>(null);
 
 function PdfPage({doc,runtime,page,width,height,highlights,targets,pins,onTarget,onPin,onPlace,placing,onSize,proposalIndicators,bibliographyIds,onProposal}:{doc:any;runtime:any;page:number;width:number;height:number;highlights:Obj[];targets:PdfTarget[];pins:Pin[];onTarget?:Props['onTarget'];onPin?:Props['onPin'];onPlace?:Props['onPlace'];placing:boolean;onSize:(page:number,size:PageSize)=>void;proposalIndicators:Record<string,ProposalIndicator>;bibliographyIds:ReadonlySet<string>;onProposal?:Props['onProposal']}){
   const sheet=useRef<HTMLDivElement>(null),canvas=useRef<HTMLCanvasElement>(null),textLayer=useRef<HTMLDivElement>(null);
   const canvasJob=useRef(0),renderSettled=useRef<Promise<unknown>>(Promise.resolve());
   const gesture=useRef<{x:number;y:number;pointerType:string;moved:boolean}|null>(null);
   const [dims,setDims]=useState<PageSize>({width:515,height:728}),[loading,setLoading]=useState(true),[error,setError]=useState('');
-  const [hover,setHover]=useState<PdfTarget|null>(null),[focused,setFocused]=useState<string|null>(null);
+  const selection=React.useContext(CitationContext)!;
+  const {point,focus}=selection;
+  const hover=selection.hover?.page===page?selection.hover:null;
+  const selectedTarget=selection.focused||selection.hover;
+  const selectedGroup=selectedTarget?pdfTargetGroup(selectedTarget):null;
+  const keyboardTargets=selection.keyboard.get(page)||[];
+  useEffect(()=>()=>{point(old=>old?.page===page?null:old);focus(old=>old?.page===page?null:old);},[page,point,focus]);
   const [proposalHover,setProposalHover]=useState<string|null>(null);
   const [retry,setRetry]=useState(0);
   const [labelScale,setLabelScale]=useState(1.5);
@@ -65,18 +80,16 @@ function PdfPage({doc,runtime,page,width,height,highlights,targets,pins,onTarget
   },[doc,runtime,page,width,onSize,retry]);
   const rectStyle=(r:number[])=>({left:r[0]/dims.width*100+'%',top:r[1]/dims.height*100+'%',width:(r[2]-r[0])/dims.width*100+'%',height:(r[3]-r[1])/dims.height*100+'%'});
   function targetFromEvent(e:React.PointerEvent|React.MouseEvent,pointerType='mouse'){const box=sheet.current!.getBoundingClientRect(),p=normalizedPoint(e.clientX,e.clientY,box);return pointerTargetAt(targets,p.x*dims.width,p.y*dims.height,pointerType,box.width/dims.width,box.height/dims.height);}
-  const selectedNote=focused||hover?.noteId;
   const proposalMarkers=useMemo(()=>pageProposalMarkers(targets,proposalIndicators),[targets,proposalIndicators]);
   const markerHeight=Math.ceil(8*labelScale*1.35+5),placedMarkers=placeProposalMarkers(proposalMarkers,height,dims.height,markerHeight);
   const openTarget=(t:PdfTarget)=>{const indicator=t.kind==='paragraph'?proposalIndicators[t.noteId]:undefined;if(indicator&&onProposal&&!bibliographyIds.has(t.noteId))onProposal(indicator.primaryProposalId);else onTarget?.(t.noteId);};
   const hoveredProposal=proposalMarkers.find(p=>p.indicator.primaryProposalId===proposalHover);
-  const keyboardTargets=useMemo(()=>{const rows=new Map<string,PdfTarget>();for(const t of targets){const old=rows.get(t.noteId);if(!old||old.kind==='body-marker'&&t.kind!=='body-marker')rows.set(t.noteId,t);}return [...rows.values()];},[targets]);
   return <div className={'pdf-sheet continuous-pdf-page'+(hover&&!placing?' has-citation-hover':'')} ref={sheet} data-pdf-page={page} style={{width,height}}
     title={!placing&&hover?(hover.kind==='paragraph'?(bibliographyIds.has(hover.noteId)?'클릭하면 참고문헌 원전':'클릭하면 수정안'):'클릭하면 이동'):undefined}
     onPointerDown={e=>{gesture.current={x:e.clientX,y:e.clientY,pointerType:e.pointerType,moved:false};}}
-    onPointerMove={e=>{if(gesture.current&&movedPointer(gesture.current,e.clientX,e.clientY))gesture.current.moved=true;if(!placing&&e.pointerType==='mouse'){const next=targetFromEvent(e);setHover(old=>old?.noteId===next?.noteId&&old?.rect===next?.rect?old:next||null);}}}
-    onPointerCancel={()=>{if(gesture.current)gesture.current.moved=true;}}
-    onPointerLeave={()=>setHover(null)} onClick={e=>{
+    onPointerMove={e=>{if(gesture.current&&e.buttons&&movedPointer(gesture.current,e.clientX,e.clientY))gesture.current.moved=true;if(!placing&&e.pointerType==='mouse'){const next=e.buttons&&gesture.current?.moved?null:targetFromEvent(e);point(old=>old===next?old:next||null);}}}
+    onPointerCancel={()=>{if(gesture.current)gesture.current.moved=true;point(null);}}
+    onPointerLeave={()=>point(old=>old?.page===page?null:old)} onClick={e=>{
       if((e.target as HTMLElement).closest('button,a'))return;
       if(gesture.current?.moved||movedPointer(gesture.current,e.clientX,e.clientY)||e.shiftKey)return;
       if(placing){const point=normalizedPoint(e.clientX,e.clientY,e.currentTarget.getBoundingClientRect());onPlace?.(point.x,point.y,page);return;}
@@ -86,10 +99,10 @@ function PdfPage({doc,runtime,page,width,height,highlights,targets,pins,onTarget
     <canvas ref={canvas}/><div className="textLayer" ref={textLayer}/>
     {(loading||error)&&<div className="pdf-page-state" role="status">{error||`PDF ${page}쪽 불러오는 중…`}{error&&<button onClick={()=>setRetry(value=>value+1)}>다시 불러오기</button>}</div>}
     <div className="pdf-overlays">{highlights.map((h,i)=>h.kind==='cited-page'?<span key={i} className="pdf-cited-page" aria-label={`인용면 ${h.printed||page}`}/>:<span key={i} className="pdf-highlight" style={rectStyle(h.rect)}/>)}
-      {!placing&&targets.filter(t=>t.noteId===selectedNote).map((t,i)=><span key={'link'+i} className="citation-hover-region" style={rectStyle(t.rect)}/>)}
+      {!placing&&selectedGroup&&targets.filter(t=>pdfTargetGroup(t)===selectedGroup).map((t,i)=><span key={'link'+i} className="citation-hover-region" data-citation-group={selectedGroup} style={rectStyle(t.rect)}/>)}
       {targets.filter(t=>t.kind==='paragraph'&&proposalIndicators[t.noteId]).map((t,i)=><span key={'proposal'+i} className={'pdf-proposal-region proposal-'+proposalIndicators[t.noteId].tone} style={rectStyle(t.rect)}/>)}
     </div>
-    {!placing&&keyboardTargets.map(t=><a key={t.noteId} className="citation-keyboard-link" style={rectStyle(t.rect)} href={'#'+t.noteId} aria-label={t.kind==='paragraph'?(bibliographyIds.has(t.noteId)?'참고문헌 원전 열기':proposalIndicators[t.noteId]?proposalLabel(proposalIndicators[t.noteId]):'문단 수정안 열기'):`각주 ${t.number} 원전과 검토 내용 열기`} title={t.kind==='paragraph'?(bibliographyIds.has(t.noteId)?'클릭하면 참고문헌 원전':'클릭하면 수정안'):'클릭하면 이동'} onFocus={()=>setFocused(t.noteId)} onBlur={()=>setFocused(null)} onClick={e=>{e.preventDefault();openTarget(t);}} onKeyDown={e=>{if(e.key===' '){e.preventDefault();openTarget(t);}}}/>)}
+    {!placing&&keyboardTargets.map(t=><a key={pdfTargetGroup(t)} className="citation-keyboard-link" data-citation-group={pdfTargetGroup(t)} style={rectStyle(t.rect)} href={'#'+t.noteId} aria-label={t.kind==='paragraph'?(bibliographyIds.has(t.noteId)?'참고문헌 원전 열기':proposalIndicators[t.noteId]?proposalLabel(proposalIndicators[t.noteId]):'문단 수정안 열기'):`각주 ${t.number} 원전과 검토 내용 열기`} title={t.kind==='paragraph'?(bibliographyIds.has(t.noteId)?'클릭하면 참고문헌 원전':'클릭하면 수정안'):'클릭하면 이동'} onFocus={()=>focus(t)} onBlur={()=>focus(null)} onClick={e=>{e.preventDefault();openTarget(t);}} onKeyDown={e=>{if(e.key===' '){e.preventDefault();openTarget(t);}}}/>)}
     {!placing&&placedMarkers.map(({target:t,indicator,top})=><button key={indicator.primaryProposalId} className={'pdf-proposal-marker proposal-'+indicator.tone} style={{left:Math.max(1,t.rect[0]/dims.width*width-48),top,height:markerHeight,maxWidth:Math.max(18,Math.min(44,t.rect[0]/dims.width*width-3))}} title={proposalLabel(indicator)} aria-label={proposalLabel(indicator)+' · 수정안 열기'} onMouseEnter={()=>setProposalHover(indicator.primaryProposalId)} onMouseLeave={()=>setProposalHover(null)} onFocus={()=>setProposalHover(indicator.primaryProposalId)} onBlur={()=>setProposalHover(null)} onClick={e=>{e.stopPropagation();if(onProposal)onProposal(indicator.primaryProposalId);else onTarget?.(t.noteId);}}>{indicator.shortLabel}</button>)}
     {!placing&&hoveredProposal&&<span className={'pdf-proposal-tooltip proposal-'+hoveredProposal.indicator.tone} role="tooltip" style={{left:Math.max(2,hoveredProposal.target.rect[0]/dims.width*100)+'%',top:hoveredProposal.target.rect[1]/dims.height*100+'%'}}>{proposalLabel(hoveredProposal.indicator)}</span>}
     {!placing&&hover&&<span className="citation-hover-tooltip" role="tooltip" style={{left:Math.min(hover.rect[0]/dims.width*100,70)+'%',top:hover.rect[3]/dims.height*100+'%'}}>{hover.kind==='paragraph'?(bibliographyIds.has(hover.noteId)?'클릭하면 참고문헌 원전':'클릭하면 수정안'):'클릭하면 이동'}</span>}
@@ -99,6 +112,9 @@ function PdfPage({doc,runtime,page,width,height,highlights,targets,pins,onTarget
 
 export default function PdfPane({id,protectedImages=false,page,total,zoom=1,onZoomChange,quickTools=false,pageSizes=NO_PAGE_SIZES,highlights=[],targets=[],pins=[],onPageChange,onTarget,onPin,onPlace,placing=false,label='PDF 문서',proposalIndicators={},bibliographyIds=NO_BIBLIOGRAPHY_IDS,onProposal}:Props){
   const host=useRef<HTMLDivElement>(null),frame=useRef(0),reported=useRef(page),onPageRef=useRef(onPageChange);
+  const [hover,point]=useState<PdfTarget|null>(null),[focused,focus]=useState<PdfTarget|null>(null);
+  const keyboard=useMemo(()=>keyboardTargetsByPage(targets),[targets]);
+  const citations=useMemo(()=>({hover,point,focused,focus,keyboard}),[hover,focused,keyboard]);
   onPageRef.current=onPageChange;
   const [loaded,setLoaded]=useState<{id:string;doc:any;runtime:any}|null>(null),[error,setError]=useState(''),[loadAttempt,setLoadAttempt]=useState(0),[renderable,setRenderable]=useState(false);
   const [viewport,setViewport]=useState({width:550,height:700,top:0}),[measured,setMeasured]=useState<{id:string;values:Record<number,PageSize>}>({id,values:{}}),[hand,setHand]=useState(true),[dragging,setDragging]=useState(false),[showHighlights,setShowHighlights]=useState(true);
@@ -151,12 +167,12 @@ export default function PdfPane({id,protectedImages=false,page,total,zoom=1,onZo
       onClickCapture={e=>{if(e.detail>0&&performance.now()<suppressClickUntil.current){e.preventDefault();e.stopPropagation();}}}>
       {error&&<div className="pdf-error" role="alert">{error} <button onClick={()=>{pdfRuntime.retry();setLoadAttempt(value=>value+1);}}>다시 불러오기</button> <a href={assetUrl(id)} target="_blank" rel="noreferrer">원문 열기 ↗</a></div>}
       {!doc&&!error&&<div className="pdf-status" role="status">문서를 불러오는 중…</div>}
-      <div className="pdf-continuous-pages" style={{width:layout.width,height:layout.totalHeight}}>
+      <CitationContext.Provider value={citations}><div className="pdf-continuous-pages" style={{width:layout.width,height:layout.totalHeight}}>
         {visible.map(p=><div key={id+'-'+p} className="pdf-page-slot" style={{top:layout.offsets[p-1],width:layout.width,height:layout.heights[p-1]}} data-slot-page={p}>
           {doc?<PdfPage doc={doc} runtime={loaded!.runtime} page={p} width={layout.width} height={layout.heights[p-1]} highlights={showHighlights?highlights.filter(h=>h.page===p):[]} targets={targets.filter(t=>t.page===p)} pins={pins.filter(n=>n.page===p)} onTarget={onTarget} onPin={onPin} onPlace={onPlace} placing={placing} onSize={onSize} proposalIndicators={proposalIndicators} bibliographyIds={bibliographyIds} onProposal={onProposal}/>:<div className="pdf-page-placeholder">PDF {p}쪽</div>}
           <span className="pdf-page-number" aria-hidden="true">{p}</span>
         </div>)}
-      </div>
+      </div></CitationContext.Provider>
     </div>
   </div>;
 }

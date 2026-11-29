@@ -1,5 +1,29 @@
 export type PdfRect = [number,number,number,number];
 export type PdfTarget = {page:number;rect:PdfRect;noteId:string;number:number;kind:string};
+export function pdfTargetGroup(target:PdfTarget) {
+  if (target.kind === 'body-marker') return 'marker-' + target.noteId;
+  return (target.kind === 'paragraph' ? 'paragraph-' : 'note-') + target.noteId;
+}
+
+export function keyboardTargetsByPage(targets:PdfTarget[]) {
+  const first = new Map<string,PdfTarget>();
+  for (const target of targets) {
+    const group = pdfTargetGroup(target);
+    const previous = first.get(group);
+    if (!previous || target.page < previous.page || (target.page === previous.page &&
+        (target.rect[1] < previous.rect[1] || (target.rect[1] === previous.rect[1] && target.rect[0] < previous.rect[0])))) {
+      first.set(group,target);
+    }
+  }
+  const pages = new Map<number,PdfTarget[]>();
+  for (const target of first.values()) {
+    const page = pages.get(target.page) || [];
+    page.push(target);
+    pages.set(target.page,page);
+  }
+  for (const page of pages.values()) page.sort((a,b)=>a.rect[1]-b.rect[1] || a.rect[0]-b.rect[0]);
+  return pages;
+}
 type NoteGeometry = {id:string;number:number;clickTargets?:{page:number;rect:number[];kind?:string}[];noteHighlights?:{page:number;rect:number[];kind?:string}[]};
 export type PageSize = {width:number;height:number};
 

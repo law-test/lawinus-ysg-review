@@ -21,6 +21,7 @@ export type ReferencePagesProps={
   caseOriginal?:CaseOriginal;
   casePart?:CasePart;
   citationPages?:number[];
+  pins?:{page:number;printed:string}[];
   noteNumber?:number;
   highlightPage?:number;
   highlights?:ReferenceHighlight[];
@@ -44,9 +45,9 @@ function readManifest(value:unknown):ReferenceManifest|ReferenceText{
   const pages=data.pages.map(item=>{
     if(!item||!Number.isInteger(item.page)||item.page<1||numbers.has(item.page)||!Number.isFinite(item.width)||item.width<=0||!Number.isFinite(item.height)||item.height<=0)throw Error('원전 쪽 정보를 확인하지 못했습니다.');
     numbers.add(item.page);
-    const spread=spreads[item.page];
-    const label=spread?.[0] ?? labels.get(item.page) ?? (typeof item.label==='string'?item.label.trim():undefined);
-    return {page:item.page,width:item.width,height:item.height,label,spread,alternate:alternate.get(item.page)};
+    const spread=item.spread?.length?item.spread:spreads[item.page];
+    const label=spread?.[0] ?? (typeof item.label==='string'&&item.label.trim()?item.label.trim():labels.get(item.page));
+    return {page:item.page,width:item.width,height:item.height,label,spread,alternate:item.alternate??alternate.get(item.page)};
   }).sort((a,b)=>a.page-b.page);
   if(!pages.length)throw Error('열람할 원전 쪽이 없습니다.');
   return {sourceId:data.sourceId,pageCount:Number(data.pageCount),pages,availability:data.availability==='complete'?'complete':'excerpt'};
@@ -87,7 +88,7 @@ function closestPage(pages:ReferencePage[],requested:number){
   return pages.reduce((best,item)=>Math.abs(item.page-requested)<Math.abs(best.page-requested)?item:best,pages[0]);
 }
 
-function ReferenceDocument({manifest,initialPage,explicitPage,caseOriginal,casePart='order',citationPages=[],noteNumber,highlightPage=initialPage,highlights=[],focusCitation,focusKey,renderPage}:Omit<ReferencePagesProps,'session'|'sourceId'>&{manifest:ReferenceManifest}){
+function ReferenceDocument({manifest,initialPage,explicitPage,caseOriginal,casePart='order',citationPages=[],pins,noteNumber,highlightPage=initialPage,highlights=[],focusCitation,focusKey,renderPage}:Omit<ReferencePagesProps,'session'|'sourceId'>&{manifest:ReferenceManifest}){
   const pages=manifest.pages,host=useRef<HTMLDivElement>(null),controls=useRef<HTMLElement>(null);
   const scrollRoot=useRef<HTMLElement|null>(null),items=useRef<HTMLElement[]>([]);
   const [active,setActive]=useState<number[]>([]);
@@ -118,11 +119,24 @@ function ReferenceDocument({manifest,initialPage,explicitPage,caseOriginal,caseP
   const input=draft??activeLabel??'';
   const hasRomanOrOther=useMemo(()=>[...byLabel.keys()].some(key=>!/^[0-9]+$/.test(key)),[byLabel]);
   const alternate=useMemo(()=>pages.find(page=>page.alternate)?.alternate,[pages]);
-  const groups=useMemo(()=>citationGroups(manifest.sourceId,noteNumber,pages),[manifest.sourceId,noteNumber,pages]);
+  const groups=useMemo(()=>{
+    if(!citationPages.length)return citationGroups(manifest.sourceId,noteNumber,pages);
+    const ranges:CitationGroup[]=[];
+    for(const pin of pins?.length?pins:[...new Set(citationPages)].map(page=>({page,printed:undefined}))){
+      const n=pin.page;
+      const page=pageByNumber.get(n);if(!page)continue;
+      const last=ranges.at(-1),label=pin.printed||page.label;
+      if(last&&n===last.end+1&&Number.isInteger(Number(label))&&Number(label)===Number(last.printedEnd)+1){
+        last.end=n;last.printedEnd=label;
+      }else ranges.push({start:n,end:n,printedStart:label,printedEnd:label});
+    }
+    return ranges;
+  },[citationPages,pins,manifest.sourceId,noteNumber,pages,pageByNumber]);
   const casePoint=caseOriginal?.[casePart];
   const landing=casePoint?.page??explicitPage??groups[0]?.start??initialPage;
   const landingLabel=landing===groups[0]?.start?groups[0]?.printedStart:undefined;
-  const showGroups=groups.length>1||groups.some(group=>group.start!==initialPage||group.start!==group.end||group.printedStart!==group.printedEnd);
+  const folioNumber=(label:string)=>/^(?:[0-9]+|[ivxlcdm]+)$/i.test(label);
+  const showGroups=groups.length>1||groups.some(group=>(group.printedStart&&!folioNumber(group.printedStart))||group.start!==initialPage||group.start!==group.end||group.printedStart!==group.printedEnd);
   const insideGroup=(group:CitationGroup)=>{
     if(current<group.start||current>group.end)return false;
     if(pageLabels(pages[currentIndex]).length>1&&group.printedStart&&group.printedEnd&&activeLabel){
@@ -136,7 +150,7 @@ function ReferenceDocument({manifest,initialPage,explicitPage,caseOriginal,caseP
     const start=group.printedStart??first.label;
     if(!start)return '인용면 · 수록 '+group.start+'번째 면';
     const end=group.printedEnd??(group.printedStart&&group.start===group.end?group.printedStart:last?.label);
-    return start+(end&&end!==start?'–'+end:'')+'쪽';
+    return start+(end&&end!==start?'–'+end:'')+(folioNumber(start)?'쪽':'');
   };
 
   const activate=useCallback(()=>{
@@ -160,7 +174,7 @@ function ReferenceDocument({manifest,initialPage,explicitPage,caseOriginal,caseP
     root.scrollTop=Math.max(0,top-headingSpace-inset-(controls.current?.offsetHeight||0)-12);
     readingAnchor.current={index,fraction:mark?.y??(region.top-imageRegion.top)/imageRegion.height};
     if(!keepSeries)setPreferAlternate(Boolean(preferred&&target.alternate?.label===preferred));
-    setCurrent(target.page);setChosenLabel(preferred?{page:target.page,label:preferred}:null);setDraft(null);setInputError('');setAmbiguous([]);
+    setCurrent(target.page);setChosenLabel(preferred&&lookupLabels(target).includes(preferred)?{page:target.page,label:preferred}:null);setDraft(null);setInputError('');setAmbiguous([]);
     // No image load handler moves the reader: page sizes are known before fetch.
     visible.current=new Set([index]);activate();
   },[pages,highlightPage,highlights,casePoint,activate]);
@@ -273,7 +287,7 @@ function ReferenceDocument({manifest,initialPage,explicitPage,caseOriginal,caseP
   </div>;
 }
 
-function ReferenceTextDocument({data,initialPage,explicitPage,focusKey,noteNumber,onLawTarget}:{data:ReferenceText;initialPage:number;explicitPage?:number;focusKey?:string|number;noteNumber?:number;onLawTarget?:(target:PageTarget)=>void}){
+function ReferenceTextDocument({data,initialPage,explicitPage,focusKey,noteNumber,onLawTarget,pins}:{pins?:ReferencePagesProps["pins"];data:ReferenceText;initialPage:number;explicitPage?:number;focusKey?:string|number;noteNumber?:number;onLawTarget?:(target:PageTarget)=>void}){
   const host=useRef<HTMLElement>(null);
   const location=data.content.length===commentaryParagraphCount?commentaryLocation(data.sourceId,noteNumber):undefined;
   const sections=location?.sections||[];
@@ -284,7 +298,7 @@ function ReferenceTextDocument({data,initialPage,explicitPage,focusKey,noteNumbe
     const scroll=host.current?.closest<HTMLElement>('.source-dialog,.case-pane');
     if(element&&scroll){const offset=element.getBoundingClientRect().top-scroll.getBoundingClientRect().top;const inset=(host.current?.querySelector<HTMLElement>('.reference-text-navigation')?.getBoundingClientRect().height||64)+20;scroll.scrollTop=Math.max(0,scroll.scrollTop+offset-inset);scroll.dispatchEvent(new Event('reader:position-changed'));setSelected(index);}
   },[]);
-  useLayoutEffect(()=>{setSelected(position);if(data.available!==false&&position>1)jumpTo(position);},[data.sourceId,focusKey,position,jumpTo,data.available]);
+  useLayoutEffect(()=>{setSelected(position);if(data.available!==false)jumpTo(position);},[data.sourceId,focusKey,position,jumpTo,data.available]);
   useLayoutEffect(()=>{
     const scroll=host.current?.closest<HTMLElement>('.source-dialog,.case-pane');
     if(!scroll||data.available===false)return;
@@ -293,12 +307,13 @@ function ReferenceTextDocument({data,initialPage,explicitPage,focusKey,noteNumbe
   },[data.sourceId,data.available]);
   const articleIds=[...new Set(sections.flatMap(section=>section.articleId?[section.articleId]:[]))];
   return <section className="reference-original-text" ref={host} aria-label="참고문헌 원문 텍스트">{data.officialUrl&&<p className="reference-page-guide"><a href={data.officialUrl} target="_blank" rel="noopener noreferrer">원출처에서 보기</a></p>}{data.available===false?<p className="reference-page-guide" role="status">{data.scope||'이 판본의 원전을 아직 확보하지 못했습니다.'}</p>:<>
-    {(position>1||sections.length>0)&&<div className="reference-text-navigation"><button type="button" onClick={()=>jumpTo(position)}>인용 위치로 돌아가기</button>
+    {(position>1||sections.length>0||!!pins?.length)&&<div className="reference-text-navigation"><button type="button" onClick={()=>jumpTo(position)}>인용 위치로 돌아가기</button>
+      {!sections.length&&!!pins?.length&&<div className="reference-text-locations" aria-label="인용 위치">{pins.map(pin=><button key={pin.page+'/'+pin.printed} type="button" aria-pressed={selected===pin.page} onClick={()=>jumpTo(pin.page)}>{pin.printed}</button>)}</div>}
       {sections.length>0&&<div className="reference-text-locations" aria-label="주석의 인용 부분">{sections.map(section=><button key={section.start} type="button" aria-pressed={selected===section.start} onClick={()=>jumpTo(section.start)}>주석 {section.label}</button>)}</div>}
       {onLawTarget&&articleIds.length>0&&<div className="reference-text-statutes" aria-label="주석과 구별되는 법령 원문"><small>법령 원문:</small>{articleIds.map(article=><button key={article} type="button" onClick={()=>onLawTarget(commentaryLawTarget(article))}>신탁법 제{article}조</button>)}</div>}
     </div>}
     <p className="reference-page-guide">{data.scope||'확보 원문을 텍스트로 표시합니다. 인쇄 지면의 배치는 재현하지 않습니다.'}</p>
-    {data.content.map((p,i)=><p key={i} data-text-index={i+1} className={(sections.length?sections.some(section=>i+1>=section.start&&i+1<section.end):position>1&&i+1===position)?'reference-cited-text':undefined}>{p}</p>)}
+    {data.content.map((p,i)=><p key={i} data-text-index={i+1} className={(sections.length?sections.some(section=>i+1>=section.start&&i+1<section.end):(explicitPage!==undefined||!!pins?.length||position>1)&&i+1===selected)?'reference-cited-text':undefined}>{p}</p>)}
   </>}</section>;
 }
 
@@ -307,10 +322,10 @@ export default function ReferencePages(props:ReferencePagesProps){
   const {data,error,waiting,retry}=useReferenceManifest(props.session,edition);
   if(error)return <p className="reference-page-message" role="status">{error} {!waiting&&<button type="button" onClick={retry}>다시 시도</button>}</p>;
   if(!data)return <p className="reference-page-message" role="status">원전 쪽 정보를 불러오는 중…</p>;
-  if('format' in data&&data.format==='text')return <ReferenceTextDocument key={data.sourceId} data={data} initialPage={props.initialPage} explicitPage={props.explicitPage} focusKey={props.focusKey} noteNumber={props.noteNumber} onLawTarget={props.onLawTarget}/>;
+  if('format' in data&&data.format==='text')return <ReferenceTextDocument key={data.sourceId} data={data} pins={props.pins} initialPage={props.initialPage} explicitPage={props.explicitPage} focusKey={props.focusKey} noteNumber={props.noteNumber} onLawTarget={props.onLawTarget}/>;
   const pages=data as ReferenceManifest;
   // A reflowed author copy has different page breaks and highlight coordinates
   // from the published edition. Only the latter's citation map can position it.
-  const selection=edition===props.sourceId?props:{...props,initialPage:pages.pages[0].page,explicitPage:undefined,citationPages:[],highlights:[],highlightPage:undefined};
+  const selection=edition===props.sourceId?props:{...props,initialPage:pages.pages[0].page,explicitPage:undefined,citationPages:[],pins:undefined,highlights:[],highlightPage:undefined};
   return <ReferenceDocument key={pages.sourceId} {...selection} manifest={pages}/>;
 }

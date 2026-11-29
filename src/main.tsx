@@ -16,6 +16,7 @@ import {folioLabel,folioDescription,lastPrintedFolio,lastRomanFolio,sheetForFoli
 import './reader.css';
 import {commentaryLocation} from './commentary-locations';
 import {preserveReadingPosition} from './reading-position';
+import {knownPages, literatureLanding, selectBibliographyCitation, type Locator} from './citation-landing';
 import {initialPaperPage} from './initial-page';
 import {ChecklistButton,ReviewChecklist,RevisionMarkers,RevisionPanel,installReviewIndex,showChecklistOnArrival,type ActiveRevision,type Anchor} from './review-history';
 
@@ -131,9 +132,14 @@ function Workspace({session,catalog,notes:originalNotes}:{session:Session;catalo
     syncMenu();
     return ()=>window.removeEventListener('paper:menu-visibility',syncMenu);
   },[]);
-  const [page,setPage]=useState(initial),[pageInput,setPageInput]=useState(folioLabel(initial)),[toc,setToc]=useState(false),[query,setQuery]=useState(''),[list,setList]=useState(false),[own,setOwn]=useState<{page:number;number?:number;id?:string;group?:string;sourcePage?:number;showNote?:boolean;noteOnly?:boolean;citationTitle?:string;unavailableCitation?:string}|null>(()=>{
+  const [page,setPage]=useState(initial),[pageInput,setPageInput]=useState(folioLabel(initial)),[toc,setToc]=useState(false),[query,setQuery]=useState(''),[list,setList]=useState(false),[own,setOwn]=useState<{page:number;number?:number;id?:string;group?:string;bibliography?:boolean;locator?:Locator;showNote?:boolean;noteOnly?:boolean;citationTitle?:string;unavailableCitation?:string}|null>(()=>{
     const id=new URLSearchParams(location.search).get('source');
-    return id&&catalog.sources.some(source=>source.id===id)?{page:initial,id}:null;
+    if(!id||!catalog.sources.some(source=>source.id===id))return null;
+    const n=Number(new URLSearchParams(location.search).get('sourceNote'));
+    const selected=selectBibliographyCitation(originalNotes,id,initial,n||undefined);
+    const group=new URLSearchParams(location.search).get('sourceGroup');
+    const occurrence=group&&selected?.citationSegments?.find(v=>v.sourceGroup===group&&v.sourceId===id);
+    return {page:initial,id,number:selected?.number,bibliography:!occurrence,group:occurrence?occurrence.sourceGroup:undefined,locator:occurrence||undefined};
   });
   const sources=useMemo(()=>new Map(catalog.sources.map(s=>[s.id,s])),[catalog]);
   const notes=useMemo(()=>originalNotes.map(original=>{
@@ -146,7 +152,7 @@ function Workspace({session,catalog,notes:originalNotes}:{session:Session;catalo
   const pageNotes=useMemo(()=>{const printed=new Set(printedFootnotes[referencePage]);return notes.filter(n=>n.page===referencePage||printed.has(n.number));},[notes,referencePage]);
   const worksRevision=useWorksRevision();
   const options=useMemo(()=>pageNotes.flatMap(note=>{
-    type Option={note:Note;citation:Citation;value:string;title:string;group?:string;sourcePage?:number};
+    type Option={note:Note;citation:Citation;value:string;title:string;group?:string;locator?:Locator};
     const result:Option[]=[];
     const seen=new Set<string>();
     for(const work of worksInNote(note.number)){
@@ -156,7 +162,7 @@ function Workspace({session,catalog,notes:originalNotes}:{session:Session;catalo
       const value=note.number+'/'+source.id+(seen.has(source.id)?'/'+work.id:'');
       const quoted=note.text.slice(work.noteStart,work.noteEnd);
       const folio=quoted.match(/\d+(?:\s*[~～–-]\s*\d+)?(?:\s*[·,]\s*\d+(?:\s*[~～–-]\s*\d+)?)*\s*면/u)?.[0];
-      result.push({note,citation,value,title:folio&&!/\d\s*면/u.test(work.label)?work.label+' · '+folio.trim().replace(/^(?:19|20)\d{2},\s*/u,''):work.label,group:work.id,sourcePage:work.sourcePage});
+      result.push({note,citation,value,title:folio&&!/\d\s*면/u.test(work.label)?work.label+' · '+folio.trim().replace(/^(?:19|20)\d{2},\s*/u,''):work.label,group:work.id,locator:work});
       seen.add(source.id);
     }
     for(const citation of note.sources){
@@ -167,16 +173,23 @@ function Workspace({session,catalog,notes:originalNotes}:{session:Session;catalo
   }),[pageNotes,sources,worksRevision]);
   const entry=chosen?options.find(item=>item.note.number===chosen.number&&
     (chosen.group?item.group===chosen.group:item.citation.id===chosen.id)):options[0];
-  const preview=chosen?.sourcePage??entry?.sourcePage;
+  const occurrence=chosen?.locator??(!chosen?.bibliography?entry?.locator:undefined);
   const sourceId=chosen?.id||entry?.citation.id;
   const selectedNote=entry?.note||notes.find(n=>chosen?.number===n.number);
   const noteLinks=useNoteLinks(session,selectedNote);
   const citation:Citation|undefined=entry?.citation||selectedNote?.sources.find(s=>s.id===sourceId);
   const source=sourceId?sources.get(sourceId):null;
   const publicationUrl=publicationPage(citation?.officialUrl||citation?.url||source?.officialUrl||source?.url);
-  const previews=citation?.previewPages?.length?citation.previewPages:citation?.image&&citation.page?[citation.page]:[];
-  const previewPage=preview??previews[0]??(source?.format==='text'?citation?.page:undefined)??(source?.pageCount?1:undefined);
-  const listedCase=!previewPage?catalogCase(sourceId):undefined;
+  const landing=literatureLanding(citation,occurrence);
+  const preview=landing.page,previews=landing.pages;
+  const pins=occurrence?.locatorPages??citation?.locatorPages,missingPositions=occurrence?.unresolvedLocators??citation?.unresolvedLocators??[];
+  const [openFromStart,setOpenFromStart]=useState('');
+  const selectionKey=[sourceId,selectedNote?.number,chosen?.group,referenceFocus].join('/');
+  const blockedLocator=landing.status==='unresolved'&&source?.available!==false&&openFromStart!==selectionKey;
+  const previewPage=blockedLocator?undefined:preview??(source?.pageCount?1:undefined);
+  const bibliographyNotes=useMemo(()=>chosen?.bibliography&&sourceId?notes.filter(n=>knownPages(n.sources.find(c=>c.id===sourceId)).length):[],[chosen?.bibliography,sourceId,notes]);
+  const caseOnFile=catalogCase(sourceId,source??undefined,selectedNote?.caseNumbers);
+  const listedCase=landing.status==='verified'||blockedLocator?undefined:caseOnFile;
   const focusListedCase=Boolean(!chosen?.noteOnly&&listedCase&&(!chosen?.showNote||selectedNote?.sources.length===1));
   const sourceScroll=useRef<HTMLElement>(null);
   const noteDetail=useRef<HTMLDetailsElement>(null);
@@ -242,22 +255,23 @@ function Workspace({session,catalog,notes:originalNotes}:{session:Session;catalo
   },[]);
   const launch=<ChecklistButton open={checklist} onClick={()=>showChecklist()}/>;
   const caseNote=caseTarget?.noteNumber;
-  const companionCases=casesInNote(caseNote);
+  const companionCases=casesInNote(caseNote,notes.find(note=>note.number===caseNote)?.caseNumbers);
   const displayedNumber=caseTarget?.caseNumber||caseTarget?.label;
   const selectedCaseOption=displayedNumber?options.find(o=>(!caseNote||o.note.number===caseNote)&&
-    (catalogCase(o.citation.id)===displayedNumber||caseOriginal(displayedNumber)?.sourceId===o.citation.id)):undefined;
+    ((sources.get(o.citation.id)?.caseNumbers?.includes(displayedNumber)||catalogCase(o.citation.id)===displayedNumber)||caseOriginal(displayedNumber)?.sourceId===o.citation.id)):undefined;
   const shownOption=caseTarget?selectedCaseOption:(chosen?.noteOnly?undefined:entry);
-  function openCase(number:string,noteNumber?:number){
+  function openCase(number:string,noteNumber?:number,location?:Locator){
+    const citation=notes.find(note=>note.number===noteNumber)?.sources.find(item=>sources.get(item.id)?.caseNumbers?.includes(number));
     setRevision(null);
     setReferenceFocus(v=>v+1);
     setLegal(null);
     setList(false);
-    setCaseTarget({kind:'case',caseNumber:number,noteNumber,x:0,y:0,w:0,h:0});
+    setCaseTarget({...citation,...location,kind:'case',caseNumber:number,noteNumber,x:0,y:0,w:0,h:0});
   }
-  function openNote(n:Note,where:number,sourceId?:string,sourcePage?:number,citationTitle?:string,group?:string){
+  function openNote(n:Note,where:number,sourceId?:string,locator?:Locator,citationTitle?:string,group?:string){
     setRevision(null);setList(false);
-    setOwn({page:where,number:n.number,id:sourceId||n.sources[0]?.id,showNote:true,citationTitle,group,sourcePage});
-    const first=casesInNote(n.number)[0];
+    setOwn({page:where,number:n.number,id:sourceId||n.sources[0]?.id,showNote:true,citationTitle,group,locator});
+    const first=casesInNote(n.number,n.caseNumbers)[0];
     if(first&&!sourceId){openCase(first,n.number);return;}
     setReferenceFocus(v=>v+1);setLegal(null);setCaseTarget(null);
   }
@@ -287,7 +301,7 @@ function Workspace({session,catalog,notes:originalNotes}:{session:Session;catalo
     const n=notes.find(item=>item.number===t.number);
     if(!n){
       if(t.sourceId&&sources.has(t.sourceId)){
-        setReferenceFocus(v=>v+1);setList(false);setOwn({page:fromPage,id:t.sourceId,sourcePage:t.sourcePage,group:t.sourceGroup,citationTitle:t.title});
+        chooseSource(t.sourceId,fromPage);
       }
       return;
     }
@@ -298,9 +312,18 @@ function Workspace({session,catalog,notes:originalNotes}:{session:Session;catalo
       setList(false);setOwn({page:dest,number:n.number,showNote:true,noteOnly:true,group:t.sourceGroup,unavailableCitation:t.title});
       return;
     }
-    openNote(n,dest,explicit,explicit?t.sourcePage:undefined,t.sourceGroup?t.title:undefined,t.sourceGroup);
+    if(t.noteGroup&&!explicit){
+      setOwn({page:dest,number:n.number,showNote:true,noteOnly:true});
+      setList(false);
+      return;
+    }
+    openNote(n,dest,explicit,explicit?t:undefined,t.sourceGroup?t.title:undefined,t.sourceGroup);
   }
-  const chooseSource=(id:string)=>{const n=pageNotes.find(n=>n.sources.some(c=>c.id===id))||notes.find(n=>n.sources.some(c=>c.id===id));setReferenceFocus(v=>v+1);setLegal(null);setCaseTarget(null);setList(false);setOwn({page:referencePage,number:n?.number,id});};
+  function chooseSource(id:string,sheet=referencePage,noteNumber?:number){
+    const n=selectBibliographyCitation(notes,id,sheet,noteNumber);
+    setReferenceFocus(v=>v+1);setLegal(null);setCaseTarget(null);setList(false);
+    setOwn({page:sheet,number:n?.number,id,bibliography:true});
+  }
   const renderCasePages=(id:string,original?:CaseOriginal,part:CasePart='order',focusKey?:string)=>(
     <ReferencePages key={id} session={session} sourceId={id} initialPage={1} focusCitation={true}
       caseOriginal={original} casePart={part} focusKey={focusKey}
@@ -326,9 +349,9 @@ function Workspace({session,catalog,notes:originalNotes}:{session:Session;catalo
           const opt=options.find(o=>o.value===e.target.value);
           if(!opt)return;
           setRevision(null);setLegal(null);setList(false);
-          setOwn({page:referencePage,number:opt.note.number,id:opt.citation.id,group:opt.group,sourcePage:opt.sourcePage});
-          const number=catalogCase(opt.citation.id)||casesInNote(opt.note.number).find(id=>caseOriginal(id)?.sourceId===opt.citation.id);
-          if(number)openCase(number,opt.note.number);else{setCaseTarget(null);setReferenceFocus(v=>v+1);}
+          setOwn({page:referencePage,number:opt.note.number,id:opt.citation.id,group:opt.group,locator:opt.locator});
+          const number=catalogCase(opt.citation.id,sources.get(opt.citation.id),opt.note.caseNumbers)||casesInNote(opt.note.number,opt.note.caseNumbers).find(id=>caseOriginal(id)?.sourceId===opt.citation.id);
+          if(number)openCase(number,opt.note.number,opt.locator);else{setCaseTarget(null);setReferenceFocus(v=>v+1);}
         }}><option value="" disabled>{chosen?.noteOnly&&!caseTarget?'각주 원문 · 인용자료 선택':'이 쪽의 인용자료'}</option>{options.map(o=><option key={o.value} value={o.value} data-source-group={o.group}>각주 {o.note.number} · {o.title}</option>)}</select>}
         <button onClick={()=>{setRevision(null);setLegal(null);setCaseTarget(null);setList(v=>!v);setOwn(null);}}>{list?'본문 따라가기':'자료 목록'}</button></div></div>
       {revision?<RevisionPanel session={session} active={revision} related={related} onRead={jumpRevision} onClose={closeRevision} onIssue={showChecklist}/>:legal?<LawPane session={session} target={legal} onClose={()=>setLegal(null)}/>:caseTarget?<CasePane session={session} target={caseTarget} onClose={returnToNote} focusKey={referenceFocus} renderReference={renderCasePages}
@@ -340,13 +363,20 @@ function Workspace({session,catalog,notes:originalNotes}:{session:Session;catalo
           {caseNote&&<button className="case-note-text" aria-label={'각주 '+caseNote+' 원문 보기'} onClick={returnToNote}>각주 {caseNote} 원문</button>}
         </>}/>:list?<section className="source-library"><h2>자료 목록</h2><details className="edition-menu"><summary>편집·이전판</summary><div className="edition-menu-options"><a href="/review/">본문·각주 수정</a><a href="/editions/20261121/">11.21 심사본</a><a href="/editions/20261024/">10.24 제출본</a><a href="/editions/20261023/">10.23 제출본</a></div></details><label>자료 검색<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>{catalog.sources.filter(s=>s.title.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(s=><button key={s.id} onClick={()=>chooseSource(s.id)}>{s.title}</button>)}</section>:
       <section className={'source-dialog'+(chosen?.showNote?' showing-note':'')} ref={sourceScroll}><h2 data-source-group={entry?.group} data-source-id={sourceId}>{chosen?.citationTitle||(entry?.group?entry.title:undefined)||source?.title||(selectedNote?'각주 '+selectedNote.number:'이 쪽의 인용자료')}</h2>
+        {chosen?.bibliography&&bibliographyNotes.length>0&&<label className="bibliography-cited-at">인용한 각주 <select aria-label="이 문헌을 인용한 각주" value={selectedNote?.number||''} onChange={e=>sourceId&&chooseSource(sourceId,referencePage,Number(e.target.value))}>{bibliographyNotes.map(n=>{
+          const c=n.sources.find(item=>item.id===sourceId)!;
+          return <option key={n.number} value={n.number}>각주 {n.number}{c.locatorLabel?' · '+c.locatorLabel:c.printedPages?.length?' · '+c.printedPages.join(', ')+'면':''}</option>;
+        })}</select></label>}
         {chosen?.unavailableCitation&&<p role="status">{chosen.unavailableCitation} · 연결된 원문이 없어 인용 각주를 표시합니다.</p>}
         {selectedNote&&<details ref={noteDetail} key={selectedNote.number} open={chosen?.showNote||(!previewPage&&!citation?.excerpt)}><summary>각주 {selectedNote.number} 원문</summary><p><NoteText text={selectedNote.text} links={noteLinks} onTarget={t=>targetAction(t,referencePage)}/></p></details>}
         {publicationUrl&&<p><a href={publicationUrl} target="_blank" rel="noopener noreferrer">원출처에서 보기</a></p>}
         {citation?.label&&citation.label!==source?.title&&<p className="citation-location">{citation.label}</p>}
         {citation?.excerpt&&<blockquote>{citation.verified?<mark>{citation.excerpt}</mark>:citation.excerpt}</blockquote>}
-        {listedCase&&!chosen?.noteOnly&&<CasePane session={session} number={listedCase} focusKey={referenceFocus} focusJudgment={focusListedCase} renderReference={renderCasePages}/>}
-        {(previewPage||source?.format==='text')&&sourceId&&!chosen?.noteOnly&&<ReferencePages key={sourceId} session={session} sourceId={sourceId} onLawTarget={t=>{setCaseTarget(null);setLegal(t);setList(false);}} initialPage={previewPage||1} explicitPage={preview} noteNumber={selectedNote?.number} citationPages={previews} highlightPage={citation?.page} highlights={citation?.highlights} focusCitation={true} focusKey={selectedNote?.number+'/'+previewPage+'/'+referenceFocus} renderPage={(p,canonicalId,onReady)=><Photo session={session} label={'참고문헌 PDF '+p+'쪽'} query={new URLSearchParams({source:canonicalId,page:String(p)}).toString()} onReady={onReady}/>}/>}
+        {listedCase&&!chosen?.noteOnly&&<CasePane session={session} number={listedCase} locator={occurrence??citation} focusKey={referenceFocus} focusJudgment={focusListedCase} renderReference={renderCasePages}/>}
+        {!listedCase&&!chosen?.noteOnly&&landing.status==='verified'&&missingPositions.length>0&&<p className="reference-page-guide">일부 인용 위치는 원전에서 확인하지 못했습니다. {missingPositions.join(', ')}</p>}
+        {!listedCase&&!chosen?.noteOnly&&landing.status==='unresolved' &&source?.available!==false&&<div className="reference-page-guide" role="status">인용 위치를 확인하지 못했습니다.{(occurrence?.locatorLabel||citation?.locatorLabel)&&' · '+(occurrence?.locatorLabel||citation?.locatorLabel)} {blockedLocator&&<button type="button" onClick={()=>setOpenFromStart(selectionKey)}>수납한 원문 처음부터 열기</button>}</div>}
+        {!listedCase&&!chosen?.noteOnly&&landing.status==='whole'&&source?.available!==false&&<p className="reference-page-guide">특정 인용면을 지정하지 않은 자료입니다.</p>}
+        {!listedCase&&!blockedLocator&&(previewPage||source?.format==='text')&&sourceId&&!chosen?.noteOnly&&<ReferencePages key={sourceId} session={session} sourceId={sourceId} onLawTarget={t=>{setCaseTarget(null);setLegal(t);setList(false);}} initialPage={previewPage||1} explicitPage={preview} noteNumber={selectedNote?.number} citationPages={previews} pins={pins} highlightPage={citation?.page} highlights={citation?.highlights} focusCitation={true} focusKey={selectedNote?.number+'/'+previewPage+'/'+referenceFocus} renderPage={(p,canonicalId,onReady)=><Photo session={session} label={'참고문헌 PDF '+p+'쪽'} query={new URLSearchParams({source:canonicalId,page:String(p)}).toString()} onReady={onReady}/>}/>}
         {!source&&!selectedNote&&<p>이 쪽에 연결된 인용자료가 없습니다.</p>}
         {source&&source.format!=='text'&&!listedCase&&(!citation||(!citation.excerpt&&!previewPage))&&<p>현재 자료의 서지와 연결 각주를 표시합니다.</p>}
       </section>}

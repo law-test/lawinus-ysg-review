@@ -12,8 +12,22 @@ export function bibliographyURL(url?:string){
   try{const parsed=new URL(url);return parsed.protocol==='https:'&&!parsed.username&&!parsed.password&&!parsed.hostname.endsWith('.supabase.co')?parsed.href:undefined;}catch{return undefined;}
 }
 
-export function catalogCase(sourceId?:string){
-  return sourceId?cases[sourceId]:undefined;
+const additionalPublishers:Record<string,string>={
+  'lbox.kr':'엘박스', 'bigcase.ai':'빅케이스', 'taxlaw.nts.go.kr':'국세법령정보시스템',
+  'www.legislation.gov.uk':'영국 법령정보', 'www.british-history.ac.uk':'British History Online',
+  'jahis.law.nagoya-u.ac.jp':'나고야대학 일본법령색인',
+};
+
+export function additionalPublisher(raw?:string){
+  const href=bibliographyURL(raw);
+  if(!href)return undefined;
+  const name=additionalPublishers[new URL(href).hostname];
+  return name?{href,name}:undefined;
+}
+
+export function catalogCase(sourceId?:string,record?:{caseNumbers?:string[]},inNote?:string[]){
+  const numbers=record?.caseNumbers;
+  return numbers?.find(number=>inNote?.includes(number))||numbers?.[0]||(sourceId?cases[sourceId]:undefined);
 }
 
 export function caseDestination(number:string){

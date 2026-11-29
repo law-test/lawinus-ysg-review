@@ -1,6 +1,6 @@
 export type TextCitationRange = {label:string;start:number;end:number};
 export type TextCitationLocator = {sourceId:string;sha256:string;ranges:TextCitationRange[]};
-export type InlineCitationLink = {start:number;end:number;sourceId:string;label:string;focus?:number};
+export type InlineCitationLink = {start:number;end:number;sourceId:string;label:string;focus?:number;sourcePage?:number;locatorStatus?:'verified'|'unresolved'|'whole';locatorLabel?:string;sourceGroup?:string;locatorPages?:{page:number;printed:string}[];unresolvedLocators?:string[]};
 export type InlineCitationRecord = {length:number;hash:number;links:InlineCitationLink[]};
 
 export function textFingerprint(text:string):number {

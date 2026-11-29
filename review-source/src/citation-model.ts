@@ -41,7 +41,7 @@ export function citationHighlights(source: Source | undefined, noteId: string, e
 }
 
 export function citedPageLabel(printed: string): string {
-  return /(?:면|쪽|\))$/.test(printed) ? printed : printed + '면';
+  return /^(?:[0-9]+(?:[–-][0-9]+)?|[ivxlcdm]+)$/i.test(printed) ? printed+'면' : printed;
 }
 
 export type CitedTextPart = {text: string; printed?: string; start: number};

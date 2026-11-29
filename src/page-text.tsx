@@ -3,7 +3,8 @@ import React,{createContext,useContext,useEffect,useLayoutEffect,useRef,useState
 import {ReaderError,type Session} from './reader-api';
 import {pageCache} from './visible-page-cache';
 import separators from './line-separators.json';
-import footnoteRows from './footnote-rows.json';
+import {groupPrintedFootnotes,printedSheets} from './footnote-blocks';
+export {printedFootnotes} from './footnote-blocks';
 import {repairLawTargets} from './verified-law-targets';
 import {bibliographyURL,repairCitationTargets} from './citation-links';
 import sectionData from './section-link-data.json';
@@ -20,9 +21,10 @@ const copySpaces=copySpaceMap as Record<string,Record<string,CopySpacing>>;
 
 export type Rect={x:number;y:number;w:number;h:number};
 export type TextLine=Rect&{text:string;size?:number;index?:number;spaceAfter?:boolean};
-export type PageTarget=Rect&{commentaryToken?:boolean;kind:'law'|'case'|'note'|'cross'|'external'|'section';number?:number;targetPage?:number;targetY?:number;noteNumber?:number;noteStart?:number;noteEnd?:number;sourceId?:string;sourcePage?:number;sourceGroup?:string;caseGroup?:string;firstPage?:number;rects?:Rect[];line?:number;caseNumber?:string;lawKey?:string;articleId?:string;title?:string;label?:string;url?:string;status?:string;articleText?:string;start?:number;end?:number};
+export type CitationLocator={locatorStatus?:'verified'|'unresolved'|'whole';locatorLabel?:string;locatorPages?:{page:number;printed:string}[];unresolvedLocators?:string[]};
+export type PageTarget=Rect&CitationLocator&{commentaryToken?:boolean;kind:'law'|'case'|'note'|'cross'|'external'|'section';nativeKind?:'body-marker'|'footnote-marker'|'footnote-text';number?:number;targetPage?:number;targetY?:number;noteNumber?:number;noteStart?:number;noteEnd?:number;sourceId?:string;sourcePage?:number;sourceGroup?:string;caseGroup?:string;noteGroup?:string;lawGroup?:string;interactionGroup?:string;firstPage?:number;rects?:Rect[];line?:number;caseNumber?:string;lawKey?:string;articleId?:string;title?:string;label?:string;url?:string;status?:string;articleText?:string;start?:number;end?:number};
 const sectionTargets=sectionData as Record<string,PageTarget[]>;
-type SourceSpan={number:number;id:string;sourceId?:string;sourcePage?:number;label:string;noteStart:number;noteEnd:number;rects:(Rect&{line:number})[]};
+type SourceSpan=CitationLocator&{number:number;id:string;sourceId?:string;sourcePage?:number;label:string;noteStart:number;noteEnd:number;rects:(Rect&{line:number})[]};
 const sourceSpans=sourceSpanData as Record<string,SourceSpan[]>;
 type CaseSpan={id:string;caseNumber:string;label:string;firstPage:number;noteStart?:number;noteEnd?:number;noteNumber?:number;url?:string;sourceId?:string;rects:(Rect&{line:number;start:number;end:number})[]};
 const caseSpans=caseSpanData as Record<string,CaseSpan[]>;
@@ -57,6 +59,7 @@ function sourceTargets(page:number):PageTarget[]{
   return (sourceSpans[page]||[]).filter(s=>s.rects.length>0).map(s=>({
     ...s.rects[0],kind:'note',number:s.number,noteNumber:s.number,sourceGroup:s.id,
     sourceId:s.sourceId,sourcePage:s.sourcePage,noteStart:s.noteStart,noteEnd:s.noteEnd,
+    locatorStatus:s.locatorStatus,locatorLabel:s.locatorLabel,locatorPages:s.locatorPages,unresolvedLocators:s.unresolvedLocators,
     title:s.label,label:s.label,rects:s.rects,
   }));
 }
@@ -74,11 +77,12 @@ export function worksInNote(number:number){return worksByNote.get(number)||[];}
 function registerWorks(page:number,targets:PageTarget[]){
   let changed=false;
   for(const t of targets){
-    if(t.kind!=='note'||!t.sourceGroup||!t.number||t.noteStart===undefined||t.noteEnd===undefined)continue;
-    if(!firstSourcePage.has(t.sourceGroup))firstSourcePage.set(t.sourceGroup,t.firstPage||page);
+    if(t.kind!=='note'||!t.sourceGroup)continue;
+    firstSourcePage.set(t.sourceGroup,Math.min(firstSourcePage.get(t.sourceGroup)??Infinity,t.firstPage??page));
+    if(!t.number||t.noteStart===undefined||t.noteEnd===undefined)continue;
     const works=worksByNote.get(t.number)||[];
     if(works.some(work=>work.id===t.sourceGroup))continue;
-    works.push({id:t.sourceGroup,number:t.number,sourceId:t.sourceId,sourcePage:t.sourcePage,label:t.title||t.label||'',noteStart:t.noteStart,noteEnd:t.noteEnd,rects:(t.rects||[t]).map(r=>({...r,line:0}))});
+    works.push({id:t.sourceGroup,number:t.number,sourceId:t.sourceId,sourcePage:t.sourcePage,locatorStatus:t.locatorStatus,locatorLabel:t.locatorLabel,locatorPages:t.locatorPages,unresolvedLocators:t.unresolvedLocators,label:t.title||t.label||'',noteStart:t.noteStart,noteEnd:t.noteEnd,rects:(t.rects||[t]).map(r=>({...r,line:0}))});
     worksByNote.set(t.number,works);changed=true;
   }
   if(changed)window.dispatchEvent(new Event('ysg:source-links'));
@@ -101,10 +105,16 @@ const openMetadata=pageCache<PageMetadata>(12,2*1024*1024,async response=>{
 function mergedTargets(page:number,targets:PageTarget[]){
   const repaired=footnoteCaseTargets(page,repairCitationTargets(page,repairLawTargets(page,targets)));
   const all=commentaryTargets(repairCitationBoundaries(page,[...repaired,...bundledPage(page).targets].filter(box)));
-  const normalized=all.map(t=>{
-    if(t.kind!=='case'||!t.caseNumber||t.caseGroup)return t;
-    const caseGroup='case-'+(t.sourceGroup||[page,t.caseNumber,t.noteNumber??'',t.noteStart??t.line??'',t.x].join('-'));
-    return {...t,caseGroup,sourceGroup:undefined,rects:t.rects?.length?t.rects:[t]};
+  const normalized=groupPrintedFootnotes(all,page).map(t=>{
+    if(t.kind==='case'&&t.caseNumber&&!t.caseGroup){
+      const occurrence=t.noteNumber&&t.noteStart!==undefined?[t.caseNumber,t.noteNumber,t.noteStart]:[page,t.caseNumber,t.line,t.x];
+      return {...t,caseGroup:'case-'+(t.sourceGroup||occurrence.join('-')),sourceGroup:undefined,rects:t.rects?.length?t.rects:[t]};
+    }
+    if(!t.lawGroup&&!t.interactionGroup&&!t.sourceGroup&&!t.caseGroup&&!t.noteGroup&&t.rects&&t.rects.length>1){
+      const occurrence=t.noteNumber&&t.noteStart!==undefined?[t.noteNumber,t.noteStart]:[page,t.line,t.x];
+      return {...t,interactionGroup:[t.kind,t.lawKey??t.targetPage??t.url,t.articleId,...occurrence].join('-')};
+    }
+    return t;
   });
   const unique=normalized.filter((t,i)=>!normalized.slice(0,i).some(p=>p.kind===t.kind&&p.number===t.number&&p.sourceId===t.sourceId&&p.sourceGroup===t.sourceGroup&&p.caseNumber===t.caseNumber&&p.lawKey===t.lawKey&&p.articleId===t.articleId&&Math.abs(p.x-t.x)<.001&&Math.abs(p.y-t.y)<.001));
   registerWorks(page,unique);
@@ -165,7 +175,7 @@ export function targetLabel(t:PageTarget){return t.sourceGroup?t.title||'각주 
 function positioning(r:Rect){return {left:r.x*100+'%',top:r.y*100+'%',width:r.w*100+'%',height:r.h*100+'%'};}
 const within=(p:{x:number;y:number},r:Rect)=>p.x>=r.x&&p.y>=r.y&&p.x<=r.x+r.w&&p.y<=r.y+r.h;
 const plainNote=(t:PageTarget)=>t.kind==='note'&&!t.sourceId&&!t.sourceGroup;
-export const printedFootnotes=footnoteRows as Record<string,number[]>;
+const groupOf=(t?:PageTarget)=>t?.caseGroup||t?.sourceGroup||t?.noteGroup||t?.lawGroup||t?.interactionGroup;
 
 // Adjacent mounted pages can contain two parts of the same citation.
 const HighlightContext=createContext<{
@@ -219,7 +229,7 @@ export function PageLayer({session,query,active=true,fallback=[],label,onTarget,
     update();const observer=new ResizeObserver(update);observer.observe(node);return()=>observer.disconnect();
   },[active]);
   const targets=[...(data?.targets||[]),...fallback.filter(f=>!(data?.targets||[]).some(t=>t.kind===f.kind&&t.number===f.number&&Math.abs(t.x-f.x)<.015&&Math.abs(t.y-f.y)<.01))].sort((a,b)=>a.y-b.y||a.x-b.x);
-  const directTargets=targets.filter(t=>!t.sourceGroup&&!t.caseGroup).sort((a,b)=>a.w*a.h-b.w*b.h);
+  const directTargets=targets.filter(t=>!t.sourceGroup&&!t.caseGroup&&!t.noteGroup).sort((a,b)=>a.w*a.h-b.w*b.h);
   const page=new URLSearchParams(query).get('page')||'';
   function activate(t:PageTarget){
     if(t.kind==='external'){
@@ -236,14 +246,16 @@ export function PageLayer({session,query,active=true,fallback=[],label,onTarget,
     if(commentary)return commentary;
     const citation=targets.find(t=>t.caseGroup&&t.rects?.some(r=>within(p,r)));
     if(citation)return citation;
-    const direct=directTargets.find(t=>within(p,t));
+    const direct=directTargets.find(t=>(t.rects||[t]).some(rect=>within(p,rect)));
     const source=sourceTargetAtPoint(targets,p);
     if(direct&&(!source||direct.kind!=='note'))return direct;
     if(source)return source;
+    const note=targets.find(t=>t.noteGroup&&t.rects?.some(rect=>within(p,rect)));
+    if(note)return note;
     // Printed superscripts are narrower than a fingertip. Pick the nearest marker only.
     let best:PageTarget|undefined, distance=Infinity;
     for(const t of targets){
-      if(!plainNote(t))continue;
+      if(!plainNote(t)||t.noteGroup)continue;
       const dx=Math.max(t.x-p.x,0,p.x-t.x-t.w)*r.width;
       const dy=Math.max(t.y-p.y,0,p.y-t.y-t.h)*r.height;
       const gap=Math.hypot(dx,dy);
@@ -252,10 +264,11 @@ export function PageLayer({session,query,active=true,fallback=[],label,onTarget,
     return best;
   }
   function point(e:React.PointerEvent){
-    if(start.current&&Math.hypot(e.clientX-start.current.x,e.clientY-start.current.y)>4)start.current.dragged=true;
-    const node=host.current!, t=hit(e);
+    if(start.current&&e.buttons&&Math.hypot(e.clientX-start.current.x,e.clientY-start.current.y)>4)start.current.dragged=true;
+    if(!e.buttons&&start.current?.dragged)start.current=null;
+    const node=host.current!, t=start.current?.dragged?undefined:hit(e);
     node.title=t?targetLabel(t):'';node.style.cursor=t?'pointer':data?.lines?.length?'text':'default';
-    const group=t?.caseGroup||t?.sourceGroup;
+    const group=groupOf(t);
     highlight.point(group);
     if(hover.current){hover.current.hidden=!t||!!group;if(t&&!group)Object.assign(hover.current.style,positioning(t));}
   }
@@ -264,6 +277,7 @@ export function PageLayer({session,query,active=true,fallback=[],label,onTarget,
   return <div ref={host} className={'page-text-layer'+(data?.lines?.length?' has-text':' links-only')} aria-label={label}
     onPointerMove={point} onPointerLeave={()=>{highlight.point(undefined);if(hover.current)hover.current.hidden=true;}}
     onPointerDown={e=>{start.current=e.button===0&&e.isPrimary?{x:e.clientX,y:e.clientY,touch:e.pointerType==='touch',dragged:false}:null;}}
+    onPointerUp={()=>{if(start.current?.dragged)start.current=null;}}
     onPointerCancel={()=>{start.current=null;}}
     onClick={e=>{
       const press=start.current;start.current=null;
@@ -271,7 +285,7 @@ export function PageLayer({session,query,active=true,fallback=[],label,onTarget,
       const t=hit(e,press.touch);
       // Adjacent citations can be close enough for two taps to be reported as a
       // double click. Keep text selection on a repeated hit on the same citation.
-      const group=t?.caseGroup||t?.sourceGroup;
+      const group=groupOf(t);
       const switching=Boolean(group&&lastSource.current&&group!==lastSource.current);
       if(e.detail>1&&!switching)return;
       const selection=window.getSelection();
@@ -303,15 +317,17 @@ export function PageLayer({session,query,active=true,fallback=[],label,onTarget,
       </React.Fragment>;
       const url=t.kind==='external'?bibliographyURL(t.url):officialURL(t.url);const name=t.kind==='law'?'조문':t.kind==='case'?'판례':t.kind==='external'?'참고자료':t.kind==='section'?'논문 본문':'각주';
       const cls='page-link '+t.kind+'-link';const props={className:cls,style:positioning(t),title:targetLabel(t),'data-case-number':t.caseNumber,'data-note-number':t.noteNumber,'aria-label':name+' 열기 · '+targetLabel(t)};
-      if(t.caseGroup){
-        const id=t.caseGroup;
+      const id=groupOf(t);
+      if(id){
         const focus={tabIndex:(t.firstPage??Number(page))===Number(page)?0:-1,onFocus:()=>highlight.focus(id),onBlur:()=>highlight.focus(undefined)};
+        const attributes={'data-case-group':t.caseGroup,'data-footnote-group':t.noteGroup,'data-law-group':t.lawGroup,'data-interaction-group':t.interactionGroup};
+        const href=t.kind==='section'&&t.targetPage&&t.targetY!==undefined?sectionHref(t.targetPage,t.targetY):url;
         return <React.Fragment key={id}>
-          {t.rects?.map((r,j)=><span key={j} aria-hidden="true" data-case-group={id}
+          {(t.rects||[t]).map((r,j)=><span key={j} aria-hidden="true" {...attributes}
             className={'page-source-part'+(highlight.active===id?' is-highlighted':'')} style={positioning(r)}/>)}
-          {url?<a {...props} {...focus} data-case-group={id} href={url} target="_blank" rel="noopener noreferrer" onClick={e=>{
-            e.stopPropagation();if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){e.preventDefault();activate(t);}
-          }}/>:<button {...props} {...focus} data-case-group={id} type="button" onClick={e=>{e.stopPropagation();activate(t);}}/>}
+          {href?<a {...props} {...focus} {...attributes} href={href} target={t.kind==='section'?undefined:'_blank'} rel="noopener noreferrer" onClick={e=>{
+            e.stopPropagation();if(t.kind!=='external'&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){e.preventDefault();activate(t);}
+          }}/>:<button {...props} {...focus} {...attributes} type="button" onClick={e=>{e.stopPropagation();activate(t);}}/>}
         </React.Fragment>;
       }
       if(t.kind==='section'&&t.targetPage&&t.targetY!==undefined)return <a key={i} {...props}
@@ -420,8 +436,7 @@ export function useNoteLinks(session:Session,note?:{number:number;page:number;te
   const [state,setState]=useState<{number:number;text:string;links:InlineLink[]}>();
   const pages=React.useMemo(()=>{
     if(!note)return [];
-    const printed=Object.entries(printedFootnotes).filter(([,rows])=>rows.includes(note.number)).map(([p])=>Number(p));
-    return [...new Set([note.page,...printed])];
+    return [...new Set([note.page,...printedSheets(note.number)])];
   },[note]);
   const initial=React.useMemo(()=>note?inlineLinks(note.text,note.number,pages.flatMap(p=>bundledPage(p).targets)):[],[note,pages]);
   useEffect(()=>{

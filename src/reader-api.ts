@@ -4,10 +4,11 @@ const storageKey='ysg-reader-session';
 export type Session={token:string;expiresAt:string|number};
 declare global {interface Window {__paperReaderSession?:Session|null}}
 export type Toc={title:string;page:number;level:number};
-export type Source={id:string;title:string;kind?:string;pageCount?:number;officialUrl?:string;url?:string;format?:'text'|'pages'};
+export type Source={caseNumbers?:string[];id:string;title:string;kind?:string;pageCount?:number;officialUrl?:string;url?:string;available?:boolean;format?:'text'|'pages'};
 export type Catalog={title:string;subtitle?:string;author?:string;pageCount:number;bodyStartPage:number;searchEnabled?:boolean;toc:Toc[];sources:Source[]};
-export type Citation={id:string;page?:number;label?:string;officialUrl?:string;url?:string;excerpt?:string;verified?:boolean;image?:boolean;previewPages?:number[];highlights?:{x:number;y:number;w:number;h:number}[]};
-export type Note={number:number;page:number;text:string;sources:Citation[];markers?:{x:number;y:number;w:number;h:number}[]};
+export type LocatorPin={page:number;printed:string};
+export type Citation={locatorPages?:LocatorPin[];unresolvedLocators?:string[];id:string;page?:number;label?:string;officialUrl?:string;url?:string;excerpt?:string;verified?:boolean;image?:boolean;previewPages?:number[];printedPages?:(string|number)[];locatorStatus?:'verified'|'unresolved'|'whole';locatorLabel?:string;highlights?:{x:number;y:number;w:number;h:number}[]};
+export type Note={citationSegments?:{sourceId:string;sourceGroup:string;sourcePage?:number;locatorStatus?:Citation["locatorStatus"];locatorPages?:LocatorPin[];locatorLabel?:string;unresolvedLocators?:string[]}[];caseNumbers?:string[];number:number;page:number;text:string;sources:Citation[];markers?:{x:number;y:number;w:number;h:number}[]};
 export function expiration(value:string|number){
   return typeof value==='number'?(value<1e12?value*1000:value):new Date(value).getTime();
 }

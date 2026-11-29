@@ -22,7 +22,7 @@ export async function protectedReferenceText(sourceId:string,signal:AbortSignal)
   const response=await resource(new URLSearchParams({metadata:'reference',source:sourceId}).toString(),signal);
   const data=await response.json();
   if(data.format!=='text'||!Array.isArray(data.content))throw Error('원문 형식을 확인하지 못했습니다.');
-  return data.content.map((block:string|{text:string})=>typeof block==='string'?block:block.text).join('\n\n');
+  return data.content.map((block:string|{text:string})=>typeof block==='string'?block:block.text) as string[];
 }
 export async function protectedReaderCatalog(){
   return (await resource('metadata=catalog',new AbortController().signal)).json();
